@@ -1,5 +1,11 @@
 # Renderers (CarbonTeq fork)
 
+> **0.5.0 candidate (unpublished):** `0.1.12.post1.dev4`, fork commit
+> `8853c02d1ce5ec76ec150685a028461f60cd0c34` (branch `codex/vllm-v035-logprobs` from
+> dev3): reads vLLM 0.32+'s numeric `token_id` log-prob entries (backport of upstream
+> `b4f4ab1`); without it every `generate` call against vLLM v0.35 fails. Wheel sha256
+> `cdaa56b1…`, sdist `43b71e8a…`. Replace the selection below on publication.
+
 A renderer turns chat messages into model tokens and parses generated tokens
 back into a message: thinking text (`reasoning_content`), the answer
 (`content`) and tool calls. Verifiers' train client and Posttrain's TRL training

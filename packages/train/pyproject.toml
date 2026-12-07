@@ -16,7 +16,7 @@ dependencies = [
 
 [project.optional-dependencies]
 verifiers = [
-    "verifiers @ git+https://github.com/carbonteq-ai/verifiers.git@bc70a7deaf64c8f8e0b41e39c00ac2d1ea1d7e0b",
+    "verifiers @ git+https://github.com/carbonteq-ai/verifiers.git@a534e62c08efa00fde1b75ef2c19461f7b0bfc0a",
 ]
 trl = [
     "torch>=2.14,<2.15",
@@ -24,10 +24,10 @@ trl = [
     "transformers>=5.25.1,<5.26",
     "trl==1.20.0.dev1",
     "peft>=0.22,<0.23",
-    "datasets>=4.7,<4.8",
+    "datasets>=5.2,<5.3",
     "accelerate>=1.16,<1.17",
     "bitsandbytes>=0.49,<0.50",
-    "carbonteq-renderers==0.1.12.post1.dev3",
+    "carbonteq-renderers==0.1.12.post1.dev4",
     "liger-kernel>=0.8.2,<0.9",
     "sentencepiece>=0.2,<0.3",
     "protobuf>=7.35,<8",
@@ -69,11 +69,11 @@ wheel-sha256 = "dd9f7ee7e3daa3764e338f884b8e433b69f0760b498cc5801072cee77f5b4c81
 sdist-sha256 = "fec723bd145080924d1485263ff5224f7c8f3d6beec6c7a2650b86ec94d920a9"
 
 [tool.posttrain.renderers]
-version = "0.1.12.post1.dev3"
-release-tag = "carbonteq-v0.1.12.post1.dev3"
-source-revision = "7fe5d06b9840ef0e4c7d43419cbd7f9afc1b727a"
-wheel-sha256 = "57dcc6f8ba2db7bec21c75d40177059f704bb817a772558435e4d34c262ab5eb"
-sdist-sha256 = "650954a172b93524e871f873fad0d5448bc9e578bd8da2fe3e46d48b9307aa39"
+version = "0.1.12.post1.dev4"
+release-tag = "carbonteq-v0.1.12.post1.dev4"
+source-revision = "8853c02d1ce5ec76ec150685a028461f60cd0c34"
+wheel-sha256 = "cdaa56b105e30426527d203f08dda9ea5f1c6cbbb8c0b007b4c9a20b81e4a3e0"
+sdist-sha256 = "43b71e8a4977913ec65f2fcea8d379cf09ce37131a1ec22cfaaf0e3c9a437112"
 
 [build-system]
 requires = ["hatchling"]

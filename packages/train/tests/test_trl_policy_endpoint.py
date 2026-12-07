@@ -84,13 +84,6 @@ def _body(request_id="request-1"):
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "vLLM v0.35 reports token log-probs as token_id ints; this endpoint and the pinned "
-        "carbonteq-renderers client still use the 'token_id:N' string form. Both move together."
-    ),
-)
 @pytest.mark.asyncio
 async def test_loopback_endpoint_preserves_native_token_response_and_collection_fence():
     from renderers.client import _parse_completion_logprobs

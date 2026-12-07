@@ -1,5 +1,11 @@
 # Verifiers (library)
 
+> **0.5.0 candidate (unpublished):** fork commit
+> `a534e62c08efa00fde1b75ef2c19461f7b0bfc0a` (branch `codex/mcp-2.2-vllm-v035` from
+> `bc70a7de`): `mcp==2.2.0`, which vLLM v0.35 requires, and tool exceptions re-raised as
+> `ToolError` so the model still sees their text (backport of upstream `6b0356e1`).
+> Replace the pin below on publication.
+
 Local Trello label inventory repair (2026-10-05): candidate read capture accepts
 audited acknowledged label mutations without manufacturing read facts.39related
 regressions pass including missing-ACK abstention; exact public task adoption

@@ -8,7 +8,7 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
     "posttrain-common",
     "posttrain-tracking",
-    "carbonteq-trackio==0.31.5.post14.dev35",
+    "carbonteq-trackio==0.31.5.post14.dev36",
 ]
 
 [tool.uv.sources]
@@ -17,11 +17,11 @@ posttrain-tracking = { workspace = true }
 carbonteq-trackio = { index = "carbonteq-dev" }
 
 [tool.posttrain.trackio]
-version = "0.31.5.post14.dev35"
-release-tag = "carbonteq-v0.31.5.post14.dev35"
-source-revision = "83663d4a9d7638a830df1290d093351349c5be10"
-wheel-sha256 = "55342622ccd256f6d5a64bb500d568ddbb5b4c14ba060e4457c255237d1e426e"
-sdist-sha256 = "fc24885e7331b1b637b47e2fea77c0f08394630ed30ce4def5f0b237a7c14ce9"
+version = "0.31.5.post14.dev36"
+release-tag = "carbonteq-v0.31.5.post14.dev36"
+source-revision = "5ad7c28314344735b5e762c52ebdc5d4d4dc7b1a"
+wheel-sha256 = "381305b13ec19ed93364df3a0ffeb0471d2b8b26e624acee35c8a021246bde6c"
+sdist-sha256 = "3d02e4740f9af42f4e3bb9a7e3f843c436ae4523c03005fd2ccaadeadda07d38"
 
 [build-system]
 requires = ["hatchling"]

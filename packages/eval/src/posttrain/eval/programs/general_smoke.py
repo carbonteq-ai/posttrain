@@ -12,7 +12,7 @@ from ..requests import (
     VerifiersV1ConfigActivation,
 )
 
-VERIFIERS_REVISION = "bc70a7deaf64c8f8e0b41e39c00ac2d1ea1d7e0b"
+VERIFIERS_REVISION = "a534e62c08efa00fde1b75ef2c19461f7b0bfc0a"
 VERIFIERS_REPOSITORY = "https://github.com/carbonteq-ai/verifiers"
 ENVIRONMENTS_REVISION = "d430dd87c8d6a37c0520acc3624d74f2de31659e"
 ENVIRONMENTS_REPOSITORY = "https://github.com/carbonteq-ai/verifiers-environments"

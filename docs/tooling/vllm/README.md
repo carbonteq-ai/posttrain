@@ -1,5 +1,11 @@
 # vLLM
 
+> **0.5.0 candidate (unpublished):** the CarbonTeq fork on upstream `v0.35.0rc2`, branch
+> `codex/carbonteq-v0.35-candidate` (see its `CARBONTEQ_FORK.md`). Under batch invariance on
+> SM120 it is bit-exact with DFlash, and `SM120_FA4` with the hybrid matmul and fused norm runs
+> Qwen3.5-4B rollouts at 2,844 tokens/s. Uno is dropped (Posttrain rejects `method: uno`).
+> Re-target to `v0.35.0` final before publication.
+
 vLLM is an optional backend of `packages/serve` and an optional rollout dependency of `packages/train`.
 
 For runtime optimization work, follow the

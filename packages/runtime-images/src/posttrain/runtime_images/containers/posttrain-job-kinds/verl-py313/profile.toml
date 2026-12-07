@@ -39,7 +39,7 @@ vllm_binary_base = "0.29.1rc1.dev366+g44dd18fe0-cp38-abi3-manylinux_2_28_x86_64"
 vllm_binary_wheel_sha256 = "2b8f85d32b952cb05743c2edb02c4ae5be59921445b97069a609f186fdf6c5f0"
 ray = "2.56.1"
 tensordict = "0.10.0"
-verifiers_revision = "bc70a7deaf64c8f8e0b41e39c00ac2d1ea1d7e0b"
+verifiers_revision = "a534e62c08efa00fde1b75ef2c19461f7b0bfc0a"
 
 [worker_projection]
 # Namespace-package source projections, not a second installation of the

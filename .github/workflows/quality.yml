@@ -231,7 +231,7 @@ jobs:
           VIRTUAL_ENV=.venv uv pip install --no-deps "${CARBONTEQ_TRACKIO_WHEEL_PATH}" "${CARBONTEQ_RENDERERS_WHEEL_PATH}"
       - name: Install the Verifiers integration
         # gsm8k-v1 at d430dd87 (the revision the framework catalog pins) depends on the
-        # framework's Verifiers bc70a7de (0.3.2.dev109); the constraint makes any environment
+        # framework's Verifiers a534e62c (0.3.2.dev110); the constraint makes any environment
         # that selects another Verifiers fail to install instead of replacing it.
         run: |
           uv sync --frozen --all-packages --extra verifiers --python 3.13 --no-install-package carbonteq-renderers --no-install-package carbonteq-trackio --inexact

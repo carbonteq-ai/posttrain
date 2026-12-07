@@ -1,5 +1,10 @@
 # TRL
 
+> **0.5.0 candidate (unpublished):** `1.20.0.dev1`, fork commit
+> `eafec14ed25f5ab40522f1c87349a767ba890cd9` (branch `codex/carbonteq-v1.20-candidate`,
+> upstream main `b1e22ad6` merged into post15). Accepts vLLM 0.35.x. Wheel sha256
+> `dd9f7ee7…`, sdist `fec723bd…`. Replace the selection below on publication.
+
 Selected: `1.12.0.post14`, published as
 [carbonteq-v1.12.0.post14](https://github.com/carbonteq-ai/trl/releases/tag/carbonteq-v1.12.0.post14)
 at immutable source `09312dd1d96603587d1a24c3b714836cf67400f1`, based on

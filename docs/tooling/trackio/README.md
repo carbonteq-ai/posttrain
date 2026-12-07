@@ -1,5 +1,10 @@
 # Trackio fork and maintenance
 
+> **0.5.0 candidate (unpublished):** `0.31.5.post14.dev36`, fork commit
+> `5ad7c28314344735b5e762c52ebdc5d4d4dc7b1a` (branch `codex/v035-deps` from dev35):
+> `huggingface-hub<3` and `pillow<14`, which vLLM v0.35 requires. No code changes.
+> Wheel sha256 `381305b1…`, sdist `3d02e474…`. Replace the selection below on publication.
+
 `0.31.5.post14.dev35` (fork commit `83663d4a9d7638a830df1290d093351349c5be10`
 on `codex/next-release`, built on the dev34 tag `29815340`; tag
 `carbonteq-v0.31.5.post14.dev35`, GitHub prerelease; wheel

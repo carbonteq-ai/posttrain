@@ -1,5 +1,10 @@
 # Linear-attention kernels (fla-core, causal-conv1d)
 
+> **0.5.0 candidate (unpublished):** `causal-conv1d` `1.7.0+cu130torch2.14`, built with
+> `tools/kernel-wheels/causal-conv1d/build.sh` in the v0.35 image (wheel sha256
+> `d887d4a450147d3c46540006d28840d970631c924683df4222fb40c25e2d5beb`). Replace the torch
+> 2.13 rows below on publication.
+
 Qwen3.5 mixes ordinary attention layers with Gated DeltaNet layers, a form of
 linear attention: each such layer runs a short causal depthwise convolution
 over its query/key/value projections and then a gated "delta rule" recurrence.
