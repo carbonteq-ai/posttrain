@@ -394,7 +394,7 @@ def test_trl_raw_policy_parity_evidence_is_persisted_separately_from_sampling_de
     }
 
 
-@pytest.mark.parametrize("method", ["mtp", "dspark", "uno"])
+@pytest.mark.parametrize("method", ["mtp", "dspark", "dflash"])
 def test_any_drafting_method_owes_speculative_evidence(method: str) -> None:
     from types import SimpleNamespace
 

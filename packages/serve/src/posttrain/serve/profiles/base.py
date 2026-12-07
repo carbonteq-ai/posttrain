@@ -41,43 +41,18 @@ class VllmSpeculativeConfig:
     num_speculative_tokens: int
     draft_model: VllmDraftModel | None = None
     enforce_eager: bool | None = None
-    uno_adapter: str | None = None
-    uno_adapter_revision: str | None = None
-    uno_mask_token_id: int | None = None
-    uno_noise_mode: str = "random_uniform"
-    uno_composes_request_lora: bool = False
 
     def __post_init__(self) -> None:
         if not self.method or re.fullmatch(r"[a-z0-9][a-z0-9._-]*", self.method) is None:
             raise ValueError("speculative method must be a lowercase stable identifier")
         if self.num_speculative_tokens < 1:
             raise ValueError("num_speculative_tokens must be positive")
+        if self.method == "uno":
+            raise ValueError("Uno speculative decoding was removed with the vLLM v0.35 fork (Posttrain 0.5.0)")
         if self.method == "dspark" and self.draft_model is None:
             raise ValueError("DSpark speculative decoding requires an immutable draft model")
         if self.enforce_eager is not None and not isinstance(self.enforce_eager, bool):
             raise ValueError("speculative enforce_eager must be a boolean")
-        uno_fields_selected = (
-            self.uno_adapter is not None
-            or self.uno_adapter_revision is not None
-            or self.uno_mask_token_id is not None
-            or self.uno_noise_mode != "random_uniform"
-            or self.uno_composes_request_lora
-        )
-        if not isinstance(self.uno_composes_request_lora, bool):
-            raise ValueError("uno_composes_request_lora must be a boolean")
-        if self.method == "uno":
-            if not isinstance(self.uno_adapter, str) or not self.uno_adapter:
-                raise ValueError("Uno speculative decoding requires uno_adapter")
-            if (
-                isinstance(self.uno_mask_token_id, bool)
-                or not isinstance(self.uno_mask_token_id, int)
-                or self.uno_mask_token_id < 2
-            ):
-                raise ValueError("Uno speculative decoding requires uno_mask_token_id greater than one")
-            if self.uno_noise_mode not in {"mask", "random_uniform"}:
-                raise ValueError("uno_noise_mode must be 'mask' or 'random_uniform'")
-        elif uno_fields_selected:
-            raise ValueError("Uno speculative settings require method='uno'")
 
     def as_vllm(self) -> dict[str, str | int | bool]:
         values: dict[str, str | int | bool] = {
@@ -88,19 +63,6 @@ class VllmSpeculativeConfig:
             values.update(self.draft_model.as_vllm())
         if self.enforce_eager is not None:
             values["enforce_eager"] = self.enforce_eager
-        if self.method == "uno":
-            assert self.uno_adapter is not None
-            assert self.uno_mask_token_id is not None
-            values.update(
-                {
-                    "uno_adapter": self.uno_adapter,
-                    "uno_mask_token_id": self.uno_mask_token_id,
-                    "uno_noise_mode": self.uno_noise_mode,
-                    "uno_composes_request_lora": self.uno_composes_request_lora,
-                }
-            )
-            if self.uno_adapter_revision is not None:
-                values["uno_adapter_revision"] = self.uno_adapter_revision
         return values
 
 

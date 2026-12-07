@@ -46,6 +46,10 @@ _SM120 = frozenset({"RTXPRO4500", "RTXPRO6000"})
 # The CarbonTeq fork release that keeps hybrid models' multi-turn prefixes reusable
 # and carries the SM120 batch-invariance kernels.
 _CONTINUATION_FIX = (0, 29, 1, 3)
+# The CarbonTeq fork on vLLM v0.35 (Posttrain 0.5.0): Qwen3.5 batch invariance
+# holds with prefix caching, multi-turn reuse and DFlash, and SM120_FA4 is
+# batch-invariant. FlashAttention 2 under full CUDA graphs is not.
+_V035_FORK = (0, 35, 0, 0)
 _HYBRID_FAMILIES = frozenset({"lfm2.5", "qwen3.5", "gemma4"})
 # Families with Gated-DeltaNet linear-attention layers: vLLM's chunked kernel
 # rejects float32 inputs ("ChunkGatedDeltaRuleFunction does not support float32").
@@ -437,7 +441,12 @@ def _binding_findings(snapshot: Snapshot, seat: Seat) -> Iterator[ConfigurationI
             f"{family} is gated out of invariant mode; its kernels are not batch-invariant",
             "Turn batch_invariant off for this model.",
         )
-    elif invariant and family == "qwen3.5" and engine.get("enable_prefix_caching") is True:
+    elif (
+        invariant
+        and family == "qwen3.5"
+        and engine.get("enable_prefix_caching") is True
+        and (version is None or version < _V035_FORK)
+    ):
         yield _issue(
             seat,
             "BATCH_INVARIANCE_UNVALIDATED_ARCH",
@@ -446,7 +455,8 @@ def _binding_findings(snapshot: Snapshot, seat: Seat) -> Iterator[ConfigurationI
             "Qwen3.5 gated-delta-net layers with prefix caching are not validated as batch-invariant",
             "Verify reproducibility for this binding, or turn prefix caching off where bit-exact results matter.",
         )
-    if invariant and (flash == 4 or "SM120_FA4" in priority):
+    v035 = version is not None and version >= _V035_FORK
+    if invariant and (flash == 4 or "SM120_FA4" in priority) and not v035:
         yield _issue(
             seat,
             "BATCH_INVARIANCE_WITH_SM120_FA4",
@@ -455,6 +465,17 @@ def _binding_findings(snapshot: Snapshot, seat: Seat) -> Iterator[ConfigurationI
             "the SM120 FA4 kernel ignores batch-invariant mode and its launch-plan cache omits the tile shape, so "
             "results still vary with batch composition",
             "Use FlashAttention 2 or Triton attention with batch_invariant.",
+        )
+    if invariant and v035 and accelerator in _SM120 and (priority[:1] or [None])[0] not in {"SM120_FA4", "TRITON_ATTN"}:
+        yield _issue(
+            seat,
+            "BATCH_INVARIANCE_ATTENTION_BACKEND",
+            "recommendation",
+            f"{role}.engine.attention_backend_priority",
+            "on the v0.35 fork, FlashAttention 2 is not batch-invariant under full CUDA graphs, and SM120_FA4 is "
+            "the fastest invariant backend on SM120 (Qwen3.5-4B rollouts with DFlash: 2,621 tokens/s against "
+            "Triton's 2,514)",
+            "Set attention_backend_priority: [SM120_FA4] (needs the vllm sm120 extra), or [TRITON_ATTN].",
         )
 
 
@@ -546,19 +567,6 @@ def _training_findings(snapshot: Snapshot) -> Iterator[ConfigurationIssue]:
                 "multi-turn tool episodes wait for the slowest episode of each batch; independent request admission "
                 "was 2.49x faster at concurrency 32 than at 1",
                 "Set request_mode: async with backend_options.rollout_execution worker slots.",
-            )
-        speculative = _speculative(engine)
-        if (
-            speculative is not None
-            and speculative.get("method") == "uno"
-            and (update.get("kind") not in {"lora", "qlora"} or engine.get("weight_sync_mode") != "lora")
-        ):
-            yield issue(
-                "TRL_UNO_REQUIRES_LORA_SYNC",
-                "error",
-                f"{role}.engine.weight_sync_mode",
-                "Uno speculative rollouts need a LoRA policy update synced as LoRA weights; the job fails when training starts",
-                "Use a LoRA update and weight_sync_mode: lora.",
             )
         job = mapping(snapshot.get("job_definition")).get("kind")
         if options.get("use_liger_kernel") is True and job in {"train.gdpo", "train.capo"}:

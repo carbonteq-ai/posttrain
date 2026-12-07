@@ -21,8 +21,11 @@ ARG RUNTIME_DEPENDENCIES_DIGEST
 ARG RUNTIME_VARIANT
 ARG POSTTRAIN_KIND_IMAGE
 
+# Transformers 5.25 fetches Hub kernels by default; jobs run offline from the
+# image, and its causal-conv1d and fla packages are the kernels to use.
 ENV POSTTRAIN_JOB_ROOT="/opt/posttrain/job" \
-    POSTTRAIN_VERL_PYTHONPATH="/opt/posttrain-verl/projection"
+    POSTTRAIN_VERL_PYTHONPATH="/opt/posttrain-verl/projection" \
+    USE_HUB_KERNELS="0"
 
 WORKDIR ${POSTTRAIN_JOB_ROOT}
 

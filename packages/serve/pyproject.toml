@@ -24,7 +24,7 @@ vllm = [
     "nvidia-nvvm==13.0.88; sys_platform == 'linux'",
     "nvidia-ml-py>=13.580.82; sys_platform == 'linux'",
     "ninja>=1.13",
-    "vllm @ git+https://github.com/carbonteq-ai/vllm.git@f09e4479123d348cee87d217c695a22f9b2daacc",
+    "vllm @ git+https://github.com/carbonteq-ai/vllm.git@397654eba8258e0130a13cc855233d967cad8a37",
     "vllm-spark2-5-plugin",
 ]
 [tool.uv]
@@ -32,9 +32,7 @@ package = true
 
 [tool.uv.sources]
 posttrain-common = { workspace = true }
-torch = { url = "https://download-r2.pytorch.org/whl/cu130/torch-2.13.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl" }
-torchvision = { index = "pytorch-cu130" }
-torchaudio = { index = "pytorch-cu130" }
+torch = { url = "https://download-r2.pytorch.org/whl/cu130/torch-2.14.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl" }
 vllm-spark2-5-plugin = { git = "https://github.com/XHToken/Spark-plugin.git", rev = "3e1040e63a5907e4c748a485d6795d739dcd5bd6" }
 
 [build-system]

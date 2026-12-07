@@ -59,6 +59,21 @@ def test_evaluations_without_batch_invariance_warn_and_invariance_needs_the_tune
     assert fa4["BATCH_INVARIANCE_WITH_SM120_FA4"] == "error"
 
 
+def test_v035_fork_makes_sm120_fa4_invariant_and_recommends_it(snap) -> None:
+    invariant = {"enable_prefix_caching": True, "max_num_seqs": 20, "batch_invariant": True}
+    qwen = _served("qwen3.5", "Qwen/Qwen3.5-4B", mtp=True)
+    fa4 = {**invariant, "attention_backend_priority": ["SM120_FA4"]}
+    sm120 = {"execution_targets": snap.targets()}
+    codes = _codes({**sm120, "evaluation_inference": _seat(snap, fa4, backend="vllm@0.35.0.dev1", model=qwen)})
+    assert "BATCH_INVARIANCE_WITH_SM120_FA4" not in codes
+    assert "BATCH_INVARIANCE_UNVALIDATED_ARCH" not in codes  # Qwen3.5 + prefix caching is validated
+    assert "BATCH_INVARIANCE_ATTENTION_BACKEND" not in codes
+    default = _codes({**sm120, "evaluation_inference": _seat(snap, invariant, backend="vllm@0.35.0.dev1", model=qwen)})
+    assert default["BATCH_INVARIANCE_ATTENTION_BACKEND"] == "recommendation"
+    old = _codes({"evaluation_inference": _seat(snap, invariant, model=qwen)})
+    assert old["BATCH_INVARIANCE_UNVALIDATED_ARCH"] == "warning"
+
+
 def test_models_with_qualified_drafters_warn_when_speculation_is_off(snap) -> None:
     gemma = _served("gemma4", "google/gemma-4-12B-it")
     engine = {"enable_prefix_caching": True, "batch_invariant": True}

@@ -19,26 +19,26 @@ verifiers = [
     "verifiers @ git+https://github.com/carbonteq-ai/verifiers.git@bc70a7deaf64c8f8e0b41e39c00ac2d1ea1d7e0b",
 ]
 trl = [
-    "torch>=2.13,<2.14",
-    "torchvision>=0.28,<0.29",
-    "transformers>=5.14,<5.15",
-    "trl==1.12.0.post14",
-    "peft>=0.19,<0.20",
-    "datasets>=4.6.1,<4.7",
-    "accelerate>=1.14,<1.15",
+    "torch>=2.14,<2.15",
+    "torchvision>=0.29.2,<0.30",
+    "transformers>=5.25.1,<5.26",
+    "trl==1.20.0.dev1",
+    "peft>=0.22,<0.23",
+    "datasets>=4.7,<4.8",
+    "accelerate>=1.16,<1.17",
     "bitsandbytes>=0.49,<0.50",
     "carbonteq-renderers==0.1.12.post1.dev3",
     "liger-kernel>=0.8.2,<0.9",
     "sentencepiece>=0.2,<0.3",
     "protobuf>=7.35,<8",
-    "huggingface-hub>=1.31,<1.32",
+    "huggingface-hub>=2.6,<2.7",
     # AsyncGRPO uses Transformers' Hub-hosted FlashAttention kernel directly.
-    "kernels>=0.15.2,<0.16",
+    "kernels>=0.19.1,<0.20",
     # Triton gated-delta-rule and gated-RMSNorm kernels (import `fla`) for
     # Qwen3.5-style Gated DeltaNet layers; without them Transformers falls
     # back to its slow torch implementation. vLLM vendors the same kernels.
     "fla-core>=0.5.2,<0.6",
-    "causal-conv1d==1.7.0+cu130torch2.13; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "causal-conv1d==1.7.0+cu130torch2.14; sys_platform == 'linux' and platform_machine == 'x86_64'",
 ]
 trl-vllm = [
     "aiohttp>=3.13,<4",
@@ -46,7 +46,7 @@ trl-vllm = [
     "nvidia-cuda-crt==13.0.88; sys_platform == 'linux'",
     "nvidia-cuda-nvcc==13.0.88; sys_platform == 'linux'",
     "nvidia-nvvm==13.0.88; sys_platform == 'linux'",
-    "vllm @ git+https://github.com/carbonteq-ai/vllm.git@f09e4479123d348cee87d217c695a22f9b2daacc",
+    "vllm @ git+https://github.com/carbonteq-ai/vllm.git@397654eba8258e0130a13cc855233d967cad8a37",
 ]
 
 [tool.uv]
@@ -57,17 +57,16 @@ causal-conv1d = { index = "carbonteq-dev" }
 posttrain-common = { workspace = true }
 posttrain-data = { workspace = true }
 posttrain-environment = { workspace = true }
-torch = { url = "https://download-r2.pytorch.org/whl/cu130/torch-2.13.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl" }
-torchvision = { index = "pytorch-cu130" }
+torch = { url = "https://download-r2.pytorch.org/whl/cu130/torch-2.14.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl" }
 trl = { index = "carbonteq-dev" }
 carbonteq-renderers = { index = "carbonteq-dev" }
 
 [tool.posttrain.trl]
-version = "1.12.0.post14"
-release-tag = "carbonteq-v1.12.0.post14"
-source-revision = "09312dd1d96603587d1a24c3b714836cf67400f1"
-wheel-sha256 = "ef77a1f07154d3958d9f32eb90d2ce01e16048ff5d7e33bbf5be9e215666dc40"
-sdist-sha256 = "ed6a99c71f950af7147367ec582fda65f7cf22933460c86b73b7aadeabbac2dd"
+version = "1.20.0.dev1"
+release-tag = "carbonteq-v1.20.0.dev1"
+source-revision = "eafec14ed25f5ab40522f1c87349a767ba890cd9"
+wheel-sha256 = "dd9f7ee7e3daa3764e338f884b8e433b69f0760b498cc5801072cee77f5b4c81"
+sdist-sha256 = "fec723bd145080924d1485263ff5224f7c8f3d6beec6c7a2650b86ec94d920a9"
 
 [tool.posttrain.renderers]
 version = "0.1.12.post1.dev3"
@@ -92,11 +91,11 @@ Issues = "https://github.com/carbonteq-ai/posttrain/issues"
 Repository = "https://github.com/carbonteq-ai/posttrain"
 
 # CarbonTeq rebuild of unmodified upstream causal-conv1d v1.7.0 for PyTorch
-# 2.13.0+cu130 (tools/kernel-wheels/causal-conv1d). A wheel-only fork release:
+# 2.14.0+cu130 (tools/kernel-wheels/causal-conv1d). A wheel-only fork release:
 # the retained CPython 3.13 x86_64 wheel is the identity; there is no sdist.
 [tool.posttrain.causal-conv1d]
-version = "1.7.0+cu130torch2.13"
-release-tag = "carbonteq-v1.7.0+cu130torch2.13"
+version = "1.7.0+cu130torch2.14"
+release-tag = "carbonteq-v1.7.0+cu130torch2.14"
 source-revision = "b7bec200ce1391f69fac132bf7f8ae007446d46d"
-wheel-filename = "causal_conv1d-1.7.0+cu130torch2.13-cp313-cp313-linux_x86_64.whl"
-wheel-sha256 = "b69f39142ac88cac91cba5f954cb616c50bc49933cd84f349319420470a4947a"
+wheel-filename = "causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl"
+wheel-sha256 = "d887d4a450147d3c46540006d28840d970631c924683df4222fb40c25e2d5beb"

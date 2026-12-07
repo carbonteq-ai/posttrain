@@ -11,7 +11,7 @@ dependencies = [
 
 [project.optional-dependencies]
 huggingface = [
-    "datasets>=4.6.1,<4.7",
+    "datasets>=4.7,<4.8",
 ]
 verifiers = [
     "verifiers @ git+https://github.com/carbonteq-ai/verifiers.git@bc70a7deaf64c8f8e0b41e39c00ac2d1ea1d7e0b",

@@ -68,7 +68,7 @@ class GRPOObservationFeatures:
     decoupled_rollout: bool = False
     asynchronous_rollout: bool = False
     speculative_rollout_enabled: bool = False
-    """Any drafting method (MTP, DSpark, Uno, ...): vLLM reports the same speculative counters."""
+    """Any drafting method (MTP, DSpark, DFlash, ...): vLLM reports the same speculative counters."""
     quantized_kv_cache: bool = False
     tool_environment: bool = False
     active_sampling_rounds: int = 0

@@ -7,12 +7,26 @@ import pytest
 
 pytest.importorskip("trl")
 
+import numpy as np
 from posttrain.train.backends.trl.async_worker import AsyncGroupRejected, TrlAsyncRolloutWorker
-from trl.experimental.async_grpo.async_rollout_worker import RolloutSample
+from trl.trainer.async_grpo_trainer import RolloutSample
 
 
 def sample(group_id: int, version: int) -> RolloutSample:
-    return RolloutSample([], [], [1, 2], [0, 1], [0.0, -0.2], 0.5, version, group_id, {"reward": 1.0})
+    return RolloutSample(
+        prompt=[],
+        completion=[],
+        input_ids=np.array([1, 2]),
+        completion_mask=np.array([0, 1]),
+        old_log_probs=np.array([0.0, -0.2], dtype=np.float32),
+        sampling_mask=[[], []],
+        sampler_ids=np.empty((2, 0), dtype=np.int64),
+        sampler_log_probs=np.empty((2, 0), dtype=np.float32),
+        advantage=0.5,
+        model_version=version,
+        group_id=group_id,
+        metrics={"reward": 1.0},
+    )
 
 
 class ProducerState:
