@@ -720,13 +720,13 @@ def test_fork_ledger_cross_checks_direct_runtime_environment_and_service_boundar
 
     entries = {entry.id: entry for entry in load_fork_ledger(repository_root)}
 
-    assert entries["carbonteq-trackio"].version == "0.31.5.post14.dev35"
-    assert entries["trl"].revision == "09312dd1d96603587d1a24c3b714836cf67400f1"
+    assert entries["carbonteq-trackio"].version == "0.31.5.post14.dev36"
+    assert entries["trl"].revision == "ef3e0375830867a51433d29a1a7cfe6b760fb9f4"
     assert entries["verl"].release_tag == "carbonteq-v0.9.0.post9"
-    assert entries["causal-conv1d"].revision == "b7bec200ce1391f69fac132bf7f8ae007446d46d"
+    assert entries["causal-conv1d"].revision == "d44a4a845fdfb88b582909c08e2f0dc899ed8fc0"
     assert entries["causal-conv1d"].artifacts == {
-        "wheel_sha256": "b69f39142ac88cac91cba5f954cb616c50bc49933cd84f349319420470a4947a",
-        "wheel_filename": "causal_conv1d-1.7.0+cu130torch2.13-cp313-cp313-linux_x86_64.whl",
+        "wheel_sha256": "d887d4a450147d3c46540006d28840d970631c924683df4222fb40c25e2d5beb",
+        "wheel_filename": "causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl",
     }
     assert entries["vllm"].artifacts["source_archive_sha256"] == (
         "7ba6018dd6bbc5872876c69a661cf136a6705221f937c3b5cbd826483c476bcb"
@@ -754,20 +754,20 @@ def _fork_ledger_inputs(tmp_path: Path) -> Path:
     ("old", "new", "message"),
     [
         (
-            'wheel-filename = "causal_conv1d-1.7.0+cu130torch2.13-cp313-cp313-linux_x86_64.whl"',
-            'wheel-filename = "causal_conv1d-1.7.0+cu130torch2.13-cp313-cp313-linux_x86_64.whl"\n'
+            'wheel-filename = "causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl"',
+            'wheel-filename = "causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl"\n'
             'sdist-sha256 = "' + "0" * 64 + '"',
             "wheel-only fork release and must not record an sdist",
         ),
         (
-            'wheel-filename = "causal_conv1d-1.7.0+cu130torch2.13-cp313-cp313-linux_x86_64.whl"',
+            'wheel-filename = "causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl"',
             'wheel-filename = "causal_conv1d-1.6.0-cp313-cp313-linux_x86_64.whl"',
             "does not name version",
         ),
         (
-            '"causal-conv1d==1.7.0+cu130torch2.13; sys_platform',
+            '"causal-conv1d==1.7.0+cu130torch2.14; sys_platform',
             '"causal-conv1d==1.6.0; sys_platform',
-            "does not select causal-conv1d==1.7.0+cu130torch2.13",
+            "does not select causal-conv1d==1.7.0+cu130torch2.14",
         ),
     ],
 )
@@ -1273,14 +1273,14 @@ def test_required_fork_index_check_uses_every_python_fork_hash(monkeypatch: pyte
     artifacts = captured["artifacts"]
     assert isinstance(artifacts, list)
     assert {item["filename"] for item in artifacts} == {
-        "carbonteq_trackio-0.31.5.post14.dev35-py3-none-any.whl",
-        "carbonteq_trackio-0.31.5.post14.dev35.tar.gz",
-        "trl-1.12.0.post14-py3-none-any.whl",
-        "trl-1.12.0.post14.tar.gz",
-        "carbonteq_renderers-0.1.12.post1.dev3-py3-none-any.whl",
-        "carbonteq_renderers-0.1.12.post1.dev3.tar.gz",
+        "carbonteq_trackio-0.31.5.post14.dev36-py3-none-any.whl",
+        "carbonteq_trackio-0.31.5.post14.dev36.tar.gz",
+        "trl-1.20.0.dev2-py3-none-any.whl",
+        "trl-1.20.0.dev2.tar.gz",
+        "carbonteq_renderers-0.1.12.post1.dev4-py3-none-any.whl",
+        "carbonteq_renderers-0.1.12.post1.dev4.tar.gz",
         # Wheel-only fork release: the retained platform wheel, no sdist.
-        "causal_conv1d-1.7.0+cu130torch2.13-cp313-cp313-linux_x86_64.whl",
+        "causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl",
         "verl-0.9.0.post9-py3-none-any.whl",
         "verl-0.9.0.post9.tar.gz",
     }

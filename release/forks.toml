@@ -10,21 +10,21 @@ schema_version = 1
 id = "carbonteq-trackio"
 scope = "direct-package"
 repository = "https://github.com/carbonteq-ai/trackio"
-release_tag = "carbonteq-v0.31.5.post14.dev35"
+release_tag = "carbonteq-v0.31.5.post14.dev36"
 required = true
 
 [[fork]]
 id = "trl"
 scope = "direct-package"
 repository = "https://github.com/carbonteq-ai/trl"
-release_tag = "carbonteq-v1.12.0.post14"
+release_tag = "carbonteq-v1.20.0.dev2"
 required = true
 
 [[fork]]
 id = "carbonteq-renderers"
 scope = "direct-package"
 repository = "https://github.com/carbonteq-ai/renderers"
-release_tag = "carbonteq-v0.1.12.post1.dev3"
+release_tag = "carbonteq-v0.1.12.post1.dev4"
 required = true
 
 # Wheel-only: a CUDA-extension rebuild of an unmodified upstream tag whose
@@ -33,7 +33,7 @@ required = true
 id = "causal-conv1d"
 scope = "direct-package"
 repository = "https://github.com/carbonteq-ai/causal-conv1d"
-release_tag = "carbonteq-v1.7.0+cu130torch2.13"
+release_tag = "carbonteq-v1.7.0+cu130torch2.14"
 required = true
 
 [[fork]]

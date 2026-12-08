@@ -17,20 +17,20 @@ permissions:
   actions: write
 
 env:
-  CARBONTEQ_TRACKIO_WHEEL_URL: https://github.com/carbonteq-ai/trackio/releases/download/carbonteq-v0.31.5.post14.dev35/carbonteq_trackio-0.31.5.post14.dev35-py3-none-any.whl
-  CARBONTEQ_TRACKIO_WHEEL_SHA256: 55342622ccd256f6d5a64bb500d568ddbb5b4c14ba060e4457c255237d1e426e
-  CARBONTEQ_TRACKIO_WHEEL_PATH: /tmp/carbonteq_trackio-0.31.5.post14.dev35-py3-none-any.whl
-  CARBONTEQ_RENDERERS_WHEEL_URL: https://github.com/carbonteq-ai/renderers/releases/download/carbonteq-v0.1.12.post1.dev3/carbonteq_renderers-0.1.12.post1.dev3-py3-none-any.whl
-  CARBONTEQ_RENDERERS_WHEEL_SHA256: 57dcc6f8ba2db7bec21c75d40177059f704bb817a772558435e4d34c262ab5eb
-  CARBONTEQ_RENDERERS_WHEEL_PATH: /tmp/carbonteq_renderers-0.1.12.post1.dev3-py3-none-any.whl
-  CARBONTEQ_TRL_WHEEL_URL: https://github.com/carbonteq-ai/trl/releases/download/carbonteq-v1.12.0.post14/trl-1.12.0.post14-py3-none-any.whl
-  CARBONTEQ_TRL_WHEEL_SHA256: ef77a1f07154d3958d9f32eb90d2ce01e16048ff5d7e33bbf5be9e215666dc40
-  CARBONTEQ_TRL_WHEEL_PATH: /tmp/trl-1.12.0.post14-py3-none-any.whl
+  CARBONTEQ_TRACKIO_WHEEL_URL: https://github.com/carbonteq-ai/trackio/releases/download/carbonteq-v0.31.5.post14.dev36/carbonteq_trackio-0.31.5.post14.dev36-py3-none-any.whl
+  CARBONTEQ_TRACKIO_WHEEL_SHA256: 381305b13ec19ed93364df3a0ffeb0471d2b8b26e624acee35c8a021246bde6c
+  CARBONTEQ_TRACKIO_WHEEL_PATH: /tmp/carbonteq_trackio-0.31.5.post14.dev36-py3-none-any.whl
+  CARBONTEQ_RENDERERS_WHEEL_URL: https://github.com/carbonteq-ai/renderers/releases/download/carbonteq-v0.1.12.post1.dev4/carbonteq_renderers-0.1.12.post1.dev4-py3-none-any.whl
+  CARBONTEQ_RENDERERS_WHEEL_SHA256: cdaa56b105e30426527d203f08dda9ea5f1c6cbbb8c0b007b4c9a20b81e4a3e0
+  CARBONTEQ_RENDERERS_WHEEL_PATH: /tmp/carbonteq_renderers-0.1.12.post1.dev4-py3-none-any.whl
+  CARBONTEQ_TRL_WHEEL_URL: https://github.com/carbonteq-ai/trl/releases/download/carbonteq-v1.20.0.dev2/trl-1.20.0.dev2-py3-none-any.whl
+  CARBONTEQ_TRL_WHEEL_SHA256: 0a7b6b73f0121185d939a40395150283838166805e08a8f4facb91a6216a75f4
+  CARBONTEQ_TRL_WHEEL_PATH: /tmp/trl-1.20.0.dev2-py3-none-any.whl
   # Wheel-only fork release; GitHub percent-encodes '+' in the asset URL.
-  CARBONTEQ_CAUSAL_CONV1D_WHEEL_URL: https://github.com/carbonteq-ai/causal-conv1d/releases/download/carbonteq-v1.7.0%2Bcu130torch2.13/causal_conv1d-1.7.0%2Bcu130torch2.13-cp313-cp313-linux_x86_64.whl
-  CARBONTEQ_CAUSAL_CONV1D_WHEEL_SHA256: b69f39142ac88cac91cba5f954cb616c50bc49933cd84f349319420470a4947a
-  CARBONTEQ_CAUSAL_CONV1D_WHEEL_PATH: /tmp/causal_conv1d-1.7.0+cu130torch2.13-cp313-cp313-linux_x86_64.whl
-  POSTTRAIN_CONSUMER_EXTRA_WHEELS: /tmp/carbonteq_trackio-0.31.5.post14.dev35-py3-none-any.whl:/tmp/trl-1.12.0.post14-py3-none-any.whl:/tmp/carbonteq_renderers-0.1.12.post1.dev3-py3-none-any.whl:/tmp/causal_conv1d-1.7.0+cu130torch2.13-cp313-cp313-linux_x86_64.whl
+  CARBONTEQ_CAUSAL_CONV1D_WHEEL_URL: https://github.com/carbonteq-ai/causal-conv1d/releases/download/carbonteq-v1.7.0%2Bcu130torch2.14/causal_conv1d-1.7.0%2Bcu130torch2.14-cp313-cp313-linux_x86_64.whl
+  CARBONTEQ_CAUSAL_CONV1D_WHEEL_SHA256: d887d4a450147d3c46540006d28840d970631c924683df4222fb40c25e2d5beb
+  CARBONTEQ_CAUSAL_CONV1D_WHEEL_PATH: /tmp/causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl
+  POSTTRAIN_CONSUMER_EXTRA_WHEELS: /tmp/carbonteq_trackio-0.31.5.post14.dev36-py3-none-any.whl:/tmp/trl-1.20.0.dev2-py3-none-any.whl:/tmp/carbonteq_renderers-0.1.12.post1.dev4-py3-none-any.whl:/tmp/causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl
 
 jobs:
   quality:
@@ -231,7 +231,7 @@ jobs:
           VIRTUAL_ENV=.venv uv pip install --no-deps "${CARBONTEQ_TRACKIO_WHEEL_PATH}" "${CARBONTEQ_RENDERERS_WHEEL_PATH}"
       - name: Install the Verifiers integration
         # gsm8k-v1 at d430dd87 (the revision the framework catalog pins) depends on the
-        # framework's Verifiers a534e62c (0.3.2.dev110); the constraint makes any environment
+        # framework's Verifiers b735637e (0.3.2.dev111); the constraint makes any environment
         # that selects another Verifiers fail to install instead of replacing it.
         run: |
           uv sync --frozen --all-packages --extra verifiers --python 3.13 --no-install-package carbonteq-renderers --no-install-package carbonteq-trackio --inexact

@@ -16,13 +16,13 @@ dependencies = [
 
 [project.optional-dependencies]
 verifiers = [
-    "verifiers @ git+https://github.com/carbonteq-ai/verifiers.git@a534e62c08efa00fde1b75ef2c19461f7b0bfc0a",
+    "verifiers @ git+https://github.com/carbonteq-ai/verifiers.git@b735637e3b32ab4d6ca0c3b8a4f6729682ce4ce7",
 ]
 trl = [
     "torch>=2.14,<2.15",
     "torchvision>=0.29.2,<0.30",
     "transformers>=5.25.1,<5.26",
-    "trl==1.20.0.dev1",
+    "trl==1.20.0.dev2",
     "peft>=0.22,<0.23",
     "datasets>=5.2,<5.3",
     "accelerate>=1.16,<1.17",
@@ -46,7 +46,7 @@ trl-vllm = [
     "nvidia-cuda-crt==13.0.88; sys_platform == 'linux'",
     "nvidia-cuda-nvcc==13.0.88; sys_platform == 'linux'",
     "nvidia-nvvm==13.0.88; sys_platform == 'linux'",
-    "vllm @ git+https://github.com/carbonteq-ai/vllm.git@397654eba8258e0130a13cc855233d967cad8a37",
+    "vllm @ git+https://github.com/carbonteq-ai/vllm.git@e7fc2e7b193c4d8d83f9d68e72ee735a28f7a862",
 ]
 
 [tool.uv]
@@ -62,18 +62,18 @@ trl = { index = "carbonteq-dev" }
 carbonteq-renderers = { index = "carbonteq-dev" }
 
 [tool.posttrain.trl]
-version = "1.20.0.dev1"
-release-tag = "carbonteq-v1.20.0.dev1"
-source-revision = "eafec14ed25f5ab40522f1c87349a767ba890cd9"
-wheel-sha256 = "dd9f7ee7e3daa3764e338f884b8e433b69f0760b498cc5801072cee77f5b4c81"
-sdist-sha256 = "fec723bd145080924d1485263ff5224f7c8f3d6beec6c7a2650b86ec94d920a9"
+version = "1.20.0.dev2"
+release-tag = "carbonteq-v1.20.0.dev2"
+source-revision = "ef3e0375830867a51433d29a1a7cfe6b760fb9f4"
+wheel-sha256 = "0a7b6b73f0121185d939a40395150283838166805e08a8f4facb91a6216a75f4"
+sdist-sha256 = "f1a18f28cd1a659855514d155649e825da1a25c9cff423ffdd9462e5b6af4f62"
 
 [tool.posttrain.renderers]
 version = "0.1.12.post1.dev4"
 release-tag = "carbonteq-v0.1.12.post1.dev4"
-source-revision = "8853c02d1ce5ec76ec150685a028461f60cd0c34"
+source-revision = "ce20878af40af73789d47e1a015303ee36589ea6"
 wheel-sha256 = "cdaa56b105e30426527d203f08dda9ea5f1c6cbbb8c0b007b4c9a20b81e4a3e0"
-sdist-sha256 = "43b71e8a4977913ec65f2fcea8d379cf09ce37131a1ec22cfaaf0e3c9a437112"
+sdist-sha256 = "a29aad15bf2a17f54fea399d949e55f555d1399fd7a2e8a047c9366f37f53ad2"
 
 [build-system]
 requires = ["hatchling"]
@@ -96,6 +96,6 @@ Repository = "https://github.com/carbonteq-ai/posttrain"
 [tool.posttrain.causal-conv1d]
 version = "1.7.0+cu130torch2.14"
 release-tag = "carbonteq-v1.7.0+cu130torch2.14"
-source-revision = "b7bec200ce1391f69fac132bf7f8ae007446d46d"
+source-revision = "d44a4a845fdfb88b582909c08e2f0dc899ed8fc0"
 wheel-filename = "causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl"
 wheel-sha256 = "d887d4a450147d3c46540006d28840d970631c924683df4222fb40c25e2d5beb"

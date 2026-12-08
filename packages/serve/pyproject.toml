@@ -24,7 +24,7 @@ vllm = [
     "nvidia-nvvm==13.0.88; sys_platform == 'linux'",
     "nvidia-ml-py>=13.580.82; sys_platform == 'linux'",
     "ninja>=1.13",
-    "vllm @ git+https://github.com/carbonteq-ai/vllm.git@397654eba8258e0130a13cc855233d967cad8a37",
+    "vllm @ git+https://github.com/carbonteq-ai/vllm.git@e7fc2e7b193c4d8d83f9d68e72ee735a28f7a862",
     "vllm-spark2-5-plugin",
 ]
 [tool.uv]

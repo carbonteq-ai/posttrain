@@ -19,9 +19,9 @@ carbonteq-trackio = { index = "carbonteq-dev" }
 [tool.posttrain.trackio]
 version = "0.31.5.post14.dev36"
 release-tag = "carbonteq-v0.31.5.post14.dev36"
-source-revision = "5ad7c28314344735b5e762c52ebdc5d4d4dc7b1a"
+source-revision = "7218afa636f7758c3bc693b1d737d6aec65ef938"
 wheel-sha256 = "381305b13ec19ed93364df3a0ffeb0471d2b8b26e624acee35c8a021246bde6c"
-sdist-sha256 = "3d02e4740f9af42f4e3bb9a7e3f843c436ae4523c03005fd2ccaadeadda07d38"
+sdist-sha256 = "a8c63f7e5cb0f101824efa62a95f7554978fd76f60f3b1c74bba38678691f0b0"
 
 [build-system]
 requires = ["hatchling"]
