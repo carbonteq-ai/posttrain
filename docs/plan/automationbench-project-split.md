@@ -42,6 +42,11 @@ Those documents mention AutomationBench only as an example workload.
 - [x] (2026-12-08) Framework: removed the moved material, 80 gates, 22 qualification
   surfaces, 4 lab selections, the AutomationBench smoke job and scenario; lab
   tests and lint pass.
+- [x] (2026-12-08) With the user's approval, deleted the 124 copied untracked
+  AutomationBench docs from the framework main checkout and reverted its dirty
+  `docs/tooling/automationbench/README.md` and `docs/tooling/verifiers/README.md`
+  (their notes live in the project's `docs/tooling/`). The `verifiers.py` facet
+  edit there was left alone.
 - [ ] Switch the project from the pinned framework checkout to the published
   Posttrain 0.5.0 package once 0.5.0's fork pins are pushed and the wheel is on
   pypi.lan (`posttrain.pin`, then `uv lock` in the project).
