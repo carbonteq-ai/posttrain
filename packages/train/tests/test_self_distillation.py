@@ -216,10 +216,10 @@ class TestSettings:
 
     def test_catalog_decoding(self) -> None:
         decoded = decode_training_selection(
-            CatalogRef("training", "training-settings/self-distill-crsd@1"),
+            CatalogRef("training", "training-settings/self-distill-project@1"),
             {
                 "selection_type": "self-distillation-settings",
-                "id": "qwen3.5-0.8b/self-distill-crsd@1",
+                "id": "qwen3.5-0.8b/self-distill-project@1",
                 "loop": {"max_steps": 10, "max_length": 16384, "learning_rate": 2e-5},
                 "num_prompts_per_round": 8,
                 "num_generations": 1,

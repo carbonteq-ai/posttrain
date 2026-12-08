@@ -72,26 +72,6 @@ training:
     teacher_update_rate: 0.05
     teacher_context: outcome
     loss_tokens: all
-  # The CRSD recipe's trainer settings (AutomationBench SD ablations): muted teacher
-  # thinking, post-thinking tokens only, EMA 0.01, one step per round of 8 attempts.
-  # Its teacher_context names the project's provider; the framework ships none for it.
-  qwen3.5/self-distill-crsd-v1:
-    selection_type: self-distillation-settings
-    revision: "1"
-    loop:
-      max_steps: 10
-      max_length: 16384
-      learning_rate: 0.00002
-    num_prompts_per_round: 8
-    num_generations: 1
-    max_prompt_length: 14336
-    max_completion_length: 2048
-    episodes_per_step: 8
-    teacher: ema
-    teacher_update_rate: 0.01
-    teacher_context: automationbench_posttrain.teacher:crsd_view
-    teacher_thinking: muted
-    loss_tokens: tail
   qwen3.5-2b/sft-smoke-v2:
     selection_type: sft-settings
     revision: "1"
