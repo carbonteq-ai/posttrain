@@ -446,7 +446,8 @@ def _validate_lock(profile: ReleaseProfile, lock_path: Path) -> tuple[str, ...]:
     for package, expected in (
         ("torch", profile.dependencies["torch"]),
         ("transformers", profile.dependencies["transformers"]),
-        ("vllm", profile.dependencies["vllm"]),
+        # A precompiled Git build locks as its runtime version (`<release>+precompiled`).
+        ("vllm", profile.dependencies["vllm_runtime_version"]),
         ("ray", profile.dependencies["ray"]),
         ("tensordict", profile.dependencies["tensordict"]),
     ):
