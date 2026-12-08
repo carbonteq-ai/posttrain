@@ -10,6 +10,13 @@
 > rejected the program's `httpx.Timeout` before the first model call. `packages/{data,eval,train}`, the job-kind
 > profiles, the veRL backend project and `general_smoke.py` select it.
 
+The environment packages select dev111 from
+`verifiers-environments@30f9129ebaf4b24b3b6932ea510560752d226b04` (automationbench-v1 0.5.2, gsm8k-v1 0.3.3, the
+others 0.1.3). It is a pin-only change over `d430dd87`: Verifiers dev109 to dev111 and mcp 2.0 to 2.2. The framework
+catalog, CLI scaffold, `general_smoke.py`, release constraints and CI move to it, and the lab qualification catalogs
+(algorithm, gemma4, starter, precision) move from `11f4d712` to it, so their environments no longer select Verifiers
+`e6a3d9bb` alongside the framework's `b735637e`.
+
 Local Trello label inventory repair (2026-10-05): candidate read capture accepts
 audited acknowledged label mutations without manufacturing read facts.39related
 regressions pass including missing-ACK abstention; exact public task adoption
