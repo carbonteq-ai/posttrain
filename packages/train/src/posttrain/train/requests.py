@@ -17,6 +17,7 @@ from .profiles import (
     GRPOSettings,
     OnPolicyDistillationSettings,
     SAMPOSettings,
+    SelfDistillationSettings,
     SFTSettings,
     TrainingLoop,
 )
@@ -347,6 +348,46 @@ class OnPolicyDistillationRequest:
             raise ValueError("distillation rollout quantization must reference the selected quantization plan")
 
 
+@dataclass(frozen=True, slots=True)
+class SelfDistillationRequest:
+    """Round-based multi-turn self-distillation: the teacher is an adapter of the policy itself.
+
+    There is no separate teacher model or teacher-scoring binding: the teacher is an EMA (or the frozen start)
+    LoRA adapter of ``policy`` that re-reads the policy's own exact tokens under a privileged context.
+    """
+
+    policy: ModelVariant
+    bridge: EnvironmentRolloutBridge
+    settings: SelfDistillationSettings
+    environment: EnvironmentSelection
+    training: TrainingBinding
+    inference: InferenceBinding
+    quantization: QuantizationPlan | None = None
+    resume_from: LocalArtifactRef | None = None
+
+    def __post_init__(self) -> None:
+        technique = "self-distillation"
+        if not self.bridge.dataset.examples:
+            raise ValueError(f"{technique} requires at least one rollout example")
+        if self.inference.model.id != self.policy.id:
+            raise ValueError(f"{technique} inference binding must select the policy model variant")
+        if self.inference.renderer != self.policy.renderer_contract:
+            raise ValueError(f"{technique} inference renderer is incompatible with the policy model")
+        if "rollout" not in self.inference.purpose:
+            raise ValueError(f"{technique} inference binding must declare the rollout purpose")
+        if self.training.update.kind not in {"lora", "qlora"}:
+            raise ValueError(f"{technique} keeps its teacher as a second LoRA adapter and requires a LoRA update")
+        _validate_training(self.policy, self.settings.loop, self.training, self.quantization)
+        sequence_length = self.settings.max_prompt_length + self.settings.max_completion_length
+        _validate_sequence_length(sequence_length, self.training)
+        _validate_rollout_max_tokens(self.inference, self.settings.max_completion_length)
+        if self.training.target.placement.get("world_size", 1) != 1:
+            raise ValueError(f"{technique} is qualified on a single device")
+        plan_id = self.inference.engine.get("quantization_plan_id")
+        if plan_id is not None and (self.quantization is None or plan_id != self.quantization.id):
+            raise ValueError("rollout quantization mode must reference the selected quantization plan")
+
+
 def _validate_training(
     model: ModelVariant,
     loop: TrainingLoop,
@@ -385,5 +426,6 @@ __all__ = [
     "GRPORequest",
     "OnPolicyDistillationRequest",
     "SAMPORequest",
+    "SelfDistillationRequest",
     "SFTRequest",
 ]

@@ -31,6 +31,7 @@ from .profiles import (
     GRPOSettings,
     OnPolicyDistillationSettings,
     SAMPOSettings,
+    SelfDistillationSettings,
     SFTSettings,
     SFTValidationSettings,
     TrainingLoop,
@@ -313,6 +314,31 @@ class OnPolicyDistillationSettingsSchema(TrainCatalogSchema):
     max_completion_length: int = Field(default=128, gt=0)
 
 
+class SelfDistillationSettingsSchema(TrainCatalogSchema):
+    selection_type: Literal["self-distillation-settings"]
+    id: str
+    revision: str = "1"
+    loop: TrainingLoopSchema
+    num_prompts_per_round: int = Field(default=1, gt=0)
+    num_generations: int = Field(default=1, gt=0)
+    max_prompt_length: int = Field(default=256, gt=0)
+    max_completion_length: int = Field(default=128, gt=0)
+    episodes_per_step: int = Field(default=8, gt=0)
+    temperature: float = Field(default=1.0, gt=0)
+    teacher: Literal["ema", "start"] = "ema"
+    teacher_update_rate: float = Field(default=0.01, ge=0, le=1, allow_inf_nan=False)
+    teacher_context: str = "outcome"
+    teacher_thinking: Literal["copy", "muted"] = "copy"
+    success_threshold: float = Field(default=1.0, allow_inf_nan=False)
+    loss_tokens: Literal[
+        "all", "tail", "reasoning+calls", "calls", "calls+anchor", "calls+anchor+decision", "reasoning+calls+decision"
+    ] = "all"
+    distillation_topk: int = Field(default=20, gt=0)
+    distillation_alpha: float = Field(default=1.0, ge=0, le=1, allow_inf_nan=False)
+    importance_ratio_cap: float = Field(default=2.0, gt=0, allow_inf_nan=False)
+    loss_chunk_size: int = Field(default=1024, gt=0)
+
+
 class SAMPOSettingsSchema(TrainCatalogSchema):
     selection_type: Literal["sampo-settings"]
     id: str
@@ -413,6 +439,7 @@ type TrainingSelectionSchema = Annotated[
     | GDPOSettingsSchema
     | CAPOSettingsSchema
     | OnPolicyDistillationSettingsSchema
+    | SelfDistillationSettingsSchema
     | RewardProjectionSchema,
     Field(discriminator="selection_type"),
 ]
@@ -517,6 +544,14 @@ def decode_training_selection(
             revision=payload.revision,
             **values,
         )
+    if isinstance(payload, SelfDistillationSettingsSchema):
+        values = payload.model_dump(exclude={"selection_type", "id", "revision", "loop"})
+        return SelfDistillationSettings(
+            payload.id,
+            TrainingLoop(**payload.loop.model_dump()),
+            revision=payload.revision,
+            **values,
+        )
     if isinstance(payload, SAMPOSettingsSchema):
         values = payload.model_dump(exclude={"selection_type", "id", "revision", "loop"})
         values["policy_updates"] = _decode_policy_updates(payload.policy_updates, reference="turn-rows")
@@ -583,6 +618,7 @@ __all__ = [
     "OnPolicyDistillationSettingsSchema",
     "QuantizationPlanSchema",
     "SAMPOSettingsSchema",
+    "SelfDistillationSettingsSchema",
     "SFTSettingsSchema",
     "TRAIN_CATALOG_DECODERS",
     "TrainingBindingSchema",

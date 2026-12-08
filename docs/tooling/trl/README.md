@@ -5,6 +5,16 @@
 > upstream main `b1e22ad6` merged into post15). Accepts vLLM 0.35.x. Wheel sha256
 > `dd9f7ee7…`, sdist `fec723bd…`. Replace the selection below on publication.
 
+> **0.5.0 SDPO candidate (local, unpublished):** `1.20.0.dev2` on branch
+> `codex/carbonteq-v1.20-sdpo` (`../trl-sdpo`) on top of dev1 `6acc3e16`. Adds
+> `trl.experimental.sdpo.MultiTurnSDPOTrainer` (exact-token multi-turn
+> self-distillation with an EMA or frozen adapter teacher, round checkpoints) and
+> `trl.generation.lora_hot_swap.LoRARolloutEngine`; Posttrain uses them for
+> `train.self_distill` (plan `docs/plan/sdpo-into-trl-fork.md`). Evidence: 71 fork
+> CPU tests; GPU parity with the AutomationBench payload trainer on Qwen3.5-0.8B
+> at the payload's own bf16 noise floor. Commit and artifact hashes are recorded
+> by the release session on publication.
+
 Selected: `1.12.0.post14`, published as
 [carbonteq-v1.12.0.post14](https://github.com/carbonteq-ai/trl/releases/tag/carbonteq-v1.12.0.post14)
 at immutable source `09312dd1d96603587d1a24c3b714836cf67400f1`, based on

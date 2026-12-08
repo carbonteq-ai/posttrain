@@ -52,6 +52,46 @@ training:
     num_generations: 2
     max_prompt_length: 256
     max_completion_length: 384
+  # Round-based multi-turn self-distillation (SDPO, train.self_distill): two rounds of
+  # 2 prompts x 2 attempts from the current student, an EMA teacher adapter that reads
+  # each attempt's verified outcome (and a successful sibling's answer) in its first
+  # message, top-k reverse KL on every sampled token.
+  qwen3.5-0.8b/self-distill-smoke-v1:
+    selection_type: self-distillation-settings
+    revision: "1"
+    loop:
+      max_steps: 2
+      max_length: 640
+      learning_rate: 0.00002
+    num_prompts_per_round: 2
+    num_generations: 2
+    max_prompt_length: 256
+    max_completion_length: 384
+    episodes_per_step: 2
+    teacher: ema
+    teacher_update_rate: 0.05
+    teacher_context: outcome
+    loss_tokens: all
+  # The CRSD recipe's trainer settings (AutomationBench SD ablations): muted teacher
+  # thinking, post-thinking tokens only, EMA 0.01, one step per round of 8 attempts.
+  # Its teacher_context names the project's provider; the framework ships none for it.
+  qwen3.5/self-distill-crsd-v1:
+    selection_type: self-distillation-settings
+    revision: "1"
+    loop:
+      max_steps: 10
+      max_length: 16384
+      learning_rate: 0.00002
+    num_prompts_per_round: 8
+    num_generations: 1
+    max_prompt_length: 14336
+    max_completion_length: 2048
+    episodes_per_step: 8
+    teacher: ema
+    teacher_update_rate: 0.01
+    teacher_context: automationbench_posttrain.teacher:crsd_view
+    teacher_thinking: muted
+    loss_tokens: tail
   qwen3.5-2b/sft-smoke-v2:
     selection_type: sft-settings
     revision: "1"
@@ -205,6 +245,25 @@ training:
       sequence_length_divisor: 2
     runtime:
       global_batch_size: 2
+    backend_options:
+      dependency_lock: trl-fork@current
+  training/qwen3.5-0.8b-trl-self-distill-lora@1:
+    selection_type: training-binding
+    revision: "1"
+    backend: trl@1.20.0.dev2
+    renderer:
+      id: qwen3.5-off-v1
+      model_family: qwen3.5
+      implementation: qwen3.5
+      reasoning_mode: "off"
+    update:
+      kind: lora
+      rank: 8
+      alpha: 16
+      target_modules: all-linear
+    target: targets/local-cuda-8gb
+    parallelism:
+      sequence_length_divisor: 2
     backend_options:
       dependency_lock: trl-fork@current
   training/qwen3.5-0.8b-trl-automationbench-lora-thinking@1:

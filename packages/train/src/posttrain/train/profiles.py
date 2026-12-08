@@ -690,6 +690,87 @@ class OnPolicyDistillationSettings:
             raise ValueError("distillation loop max_length must cover prompt and completion limits")
 
 
+SelfDistillationLossTokens = Literal[
+    "all", "tail", "reasoning+calls", "calls", "calls+anchor", "calls+anchor+decision", "reasoning+calls+decision"
+]
+
+
+@dataclass(frozen=True, slots=True)
+class SelfDistillationSettings:
+    """Round-based multi-turn self-distillation (SDPO) settings.
+
+    One round collects ``num_prompts_per_round * num_generations`` fresh episodes from the current student, builds
+    a teacher view of each one (``teacher_context``), and trains on them; ``loop.max_steps`` counts rounds. The
+    teacher is a second LoRA adapter of the student: an exponential moving average of the student
+    (``teacher="ema"``) or the frozen start adapter (``teacher="start"``). The loss is the importance-weighted
+    top-k divergence between the student's and the teacher's next-token distributions on the student's own
+    sampled tokens (``distillation_alpha`` 1 = reverse KL).
+
+    ``teacher_context`` names the provider of the teacher's privileged view: ``"none"`` (the student's own
+    context), ``"outcome"`` (the episode's verified outcome and, when one exists, a successful sibling's final
+    answer in the first message), or ``"module:callable"`` for a project-owned provider.
+    """
+
+    id: str
+    loop: TrainingLoop
+    num_prompts_per_round: int = 1
+    num_generations: int = 1
+    max_prompt_length: int = 256
+    max_completion_length: int = 128
+    episodes_per_step: int = 8
+    temperature: float = 1.0
+    teacher: Literal["ema", "start"] = "ema"
+    teacher_update_rate: float = 0.01
+    teacher_context: str = "outcome"
+    teacher_thinking: Literal["copy", "muted"] = "copy"
+    success_threshold: float = 1.0
+    loss_tokens: SelfDistillationLossTokens = "all"
+    distillation_topk: int = 20
+    distillation_alpha: float = 1.0
+    importance_ratio_cap: float = 2.0
+    loss_chunk_size: int = 1024
+    revision: str = "1"
+
+    def __post_init__(self) -> None:
+        _validate_settings(self.id, self.revision)
+        counts = (
+            self.num_prompts_per_round,
+            self.num_generations,
+            self.max_prompt_length,
+            self.max_completion_length,
+            self.episodes_per_step,
+            self.distillation_topk,
+            self.loss_chunk_size,
+        )
+        if any(value < 1 for value in counts) or self.temperature <= 0:
+            raise ValueError("self-distillation counts and temperature must be positive")
+        if self.teacher not in ("ema", "start"):
+            raise ValueError("self-distillation teacher must be 'ema' or 'start'")
+        if not 0 <= self.teacher_update_rate <= 1 or (self.teacher == "start" and self.teacher_update_rate != 0):
+            raise ValueError("teacher_update_rate must be in [0, 1], and 0 for the frozen start teacher")
+        if self.teacher == "ema" and self.teacher_update_rate == 0:
+            raise ValueError("an EMA teacher needs a positive teacher_update_rate; select teacher 'start' instead")
+        if self.teacher_context not in ("none", "outcome") and not _PROVIDER.fullmatch(self.teacher_context):
+            raise ValueError("teacher_context must be 'none', 'outcome' or 'package.module:callable'")
+        if self.teacher_thinking == "muted" and self.loss_tokens != "tail":
+            raise ValueError("a muted teacher has no thinking to compare: select loss_tokens 'tail'")
+        if not 0 <= self.distillation_alpha <= 1 or self.importance_ratio_cap <= 0:
+            raise ValueError("distillation_alpha must be in [0, 1] and importance_ratio_cap positive")
+        if self.max_prompt_length + self.max_completion_length > self.loop.max_length:
+            raise ValueError("self-distillation loop max_length must cover prompt and completion limits")
+
+    @property
+    def rounds(self) -> int:
+        return self.loop.max_steps
+
+    @property
+    def episodes_per_round(self) -> int:
+        return self.num_prompts_per_round * self.num_generations
+
+
+_PROVIDER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*:[A-Za-z_][A-Za-z0-9_]*")
+
+
 def _validate_settings(identifier: str, revision: str) -> None:
     if not _ID.fullmatch(identifier) or not revision:
         raise ValueError("algorithm settings require a stable identity and revision")
@@ -732,6 +813,7 @@ __all__ = [
     "shape_soft_overlong_reward",
     "OnPolicyDistillationSettings",
     "SAMPOSettings",
+    "SelfDistillationSettings",
     "LFM25_DPO_SMOKE",
     "LFM25_RENDERER",
     "GEMMA4_RENDERER",

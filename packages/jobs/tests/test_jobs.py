@@ -119,6 +119,7 @@ def test_standard_definition_registry_covers_every_technique() -> None:
         "train/gdpo@1",
         "train/capo@1",
         "train/trl-distill@1",
+        "train/trl-self-distill@1",
         "serve/vllm-benchmark@1",
         "serve/vllm-generation-smoke@1",
         "serve/vllm-smoke@1",
@@ -134,6 +135,9 @@ def test_standard_definition_registry_covers_every_technique() -> None:
     assert definitions["data/canonicalize-supervised@1"].kind == "data.prepare"
     assert definitions["data/canonicalize-preference@1"].kind == "data.prepare"
     assert definitions["train/grpo-family-judged@1"].kind == "train.grpo"
+    self_distill = definitions["train/trl-self-distill@1"]
+    assert self_distill.kind == "train.self_distill"
+    assert set(self_distill.seats) == {"model", "environment", "settings", "training", "rollout_inference"}
     assert "judge_inference" in definitions["train/grpo-family-judged@1"].seats
 
 
