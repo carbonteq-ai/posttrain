@@ -21,6 +21,11 @@ from .artifacts import verify_index_artifacts
 _LEDGER = Path("release/forks.toml")
 _TRACKIO = Path("packages/tracking-trackio/pyproject.toml")
 _TRAIN = Path("packages/train/pyproject.toml")
+_SERVE = Path("packages/serve/pyproject.toml")
+_VLLM_DOCKERFILE = Path(
+    "packages/runtime-images/src/posttrain/runtime_images/containers/posttrain-job-kinds/Dockerfile.vllm"
+)
+_VLLM_REPOSITORY = "https://github.com/carbonteq-ai/vllm.git"
 _VERL_PROFILE = Path(
     "packages/runtime-images/src/posttrain/runtime_images/containers/posttrain-job-kinds/verl-py313/profile.toml"
 )
@@ -60,6 +65,7 @@ def load_fork_ledger(repository_root: Path) -> tuple[ForkLedgerEntry, ...]:
         "causal-conv1d",
         "verl",
         "vllm",
+        "vllm-workspace",
         "dstack",
     }:
         raise ValueError("release/forks.toml must declare the complete maintained-fork closure")
@@ -94,6 +100,7 @@ def load_fork_ledger(repository_root: Path) -> tuple[ForkLedgerEntry, ...]:
         ),
         _verl_entry(expected["verl"], profile),
         _vllm_entry(expected["vllm"], dependencies),
+        _vllm_workspace_entry(expected["vllm-workspace"], root),
         _dstack_entry(expected["dstack"]),
     )
     return entries
@@ -245,6 +252,50 @@ def _vllm_entry(declared: dict[str, Any], dependencies: dict[str, Any]) -> ForkL
             "binary_base_wheel_sha256": _sha256(dependencies.get("vllm_binary_wheel_sha256"), "vLLM ABI wheel SHA-256"),
         },
         selection_source=_VERL_PROFILE.as_posix(),
+    )
+
+
+def _vllm_workspace_entry(declared: dict[str, Any], root: Path) -> ForkLedgerEntry:
+    """The vLLM fork the serve/train packages and the vLLM job kinds select.
+
+    It is a Git source dependency installed over an upstream precompiled
+    binary wheel, so its identity is the fork commit, the released source
+    archive, and the binary wheel the job-kind image verifies.
+    """
+
+    metadata = _tool_metadata(root / _SERVE, "vllm")
+    version = _string(metadata.get("version"), "workspace vLLM version")
+    tag = _string(metadata.get("release_tag"), "workspace vLLM release tag")
+    if tag != f"carbonteq-v{version}":
+        raise ValueError(f"workspace vLLM release tag {tag!r} does not match version {version!r}")
+    _matches(declared, tag, "workspace vLLM release tag")
+    revision = _revision(metadata.get("source_revision"), "workspace vLLM source revision")
+    selected = f"vllm @ git+{_VLLM_REPOSITORY}@{revision}"
+    for source in (_SERVE, _TRAIN):
+        project = _mapping(_toml(root / source).get("project"), f"{source} project")
+        extras = _mapping(project.get("optional-dependencies", {}), f"{source} optional dependencies")
+        requirements = [*project.get("dependencies", []), *(item for group in extras.values() for item in group)]
+        if not any(isinstance(item, str) and item.split(";", 1)[0].strip() == selected for item in requirements):
+            raise ValueError(f"{source} does not select {selected}")
+    binary_sha256 = _sha256(metadata.get("binary_wheel_sha256"), "workspace vLLM ABI wheel SHA-256")
+    dockerfile = (root / _VLLM_DOCKERFILE).read_text(encoding="utf-8")
+    image_sha256 = re.search(r'^ARG VLLM_BINARY_WHEEL_SHA256="([0-9a-f]{64})"$', dockerfile, re.MULTILINE)
+    if image_sha256 is None or image_sha256.group(1) != binary_sha256:
+        raise ValueError(f"{_VLLM_DOCKERFILE} does not install the recorded vLLM ABI wheel")
+    runtime = re.search(r'^ARG VLLM_RUNTIME_VERSION="([^"]+)"$', dockerfile, re.MULTILINE)
+    if runtime is None or runtime.group(1).split("+", 1)[0] != version:
+        raise ValueError(f"{_VLLM_DOCKERFILE} runtime version does not match vLLM {version}")
+    return _entry(
+        declared,
+        version=version,
+        revision=revision,
+        artifacts={
+            "source_archive_sha256": _sha256(
+                metadata.get("source_archive_sha256"), "workspace vLLM source archive SHA-256"
+            ),
+            "binary_base_wheel_sha256": binary_sha256,
+        },
+        selection_source=_SERVE.as_posix(),
     )
 
 

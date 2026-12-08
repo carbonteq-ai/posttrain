@@ -50,6 +50,16 @@ repository = "https://github.com/carbonteq-ai/vllm"
 release_tag = "carbonteq-v0.29.1.dev4"
 required = true
 
+# The vLLM v0.35 fork selected by the serve/train packages and the vLLM job
+# kinds (Git source over an upstream precompiled wheel). The `vllm` entry above
+# is the older fork the veRL runtime kind still overlays.
+[[fork]]
+id = "vllm-workspace"
+scope = "workspace-git-source"
+repository = "https://github.com/carbonteq-ai/vllm"
+release_tag = "carbonteq-v0.35.0.post1"
+required = true
+
 [[fork]]
 id = "dstack"
 scope = "deployed-service"

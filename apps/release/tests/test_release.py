@@ -706,6 +706,7 @@ def test_readiness_receipt_binds_the_exact_source_tree_and_selected_forks(tmp_pa
         "causal-conv1d",
         "verl",
         "vllm",
+        "vllm-workspace",
         "dstack",
     }
 
@@ -731,6 +732,13 @@ def test_fork_ledger_cross_checks_direct_runtime_environment_and_service_boundar
     assert entries["vllm"].artifacts["source_archive_sha256"] == (
         "7ba6018dd6bbc5872876c69a661cf136a6705221f937c3b5cbd826483c476bcb"
     )
+    assert entries["vllm"].version == "0.29.1.dev4"
+    assert entries["vllm-workspace"].version == "0.35.0.post1"
+    assert entries["vllm-workspace"].revision == "e7fc2e7b193c4d8d83f9d68e72ee735a28f7a862"
+    assert entries["vllm-workspace"].artifacts == {
+        "source_archive_sha256": "7fd1c9686e3f0c5684fce1012f934c0b0a6a4412670e7379437c9efe957b1e9c",
+        "binary_base_wheel_sha256": "c1d271311e83a8272ef2b596f28f1145599dde26acdcc38046bb306fc762475b",
+    }
     assert entries["dstack"].required is False
     assert entries["dstack"].deployed_image and "@sha256:" in entries["dstack"].deployed_image
     assert render_fork_ledger(repository_root)["schema"] == "posttrain.fork-ledger.v1"
@@ -742,6 +750,8 @@ def _fork_ledger_inputs(tmp_path: Path) -> Path:
         "release/forks.toml",
         "packages/tracking-trackio/pyproject.toml",
         "packages/train/pyproject.toml",
+        "packages/serve/pyproject.toml",
+        "packages/runtime-images/src/posttrain/runtime_images/containers/posttrain-job-kinds/Dockerfile.vllm",
         "packages/runtime-images/src/posttrain/runtime_images/containers/posttrain-job-kinds/verl-py313/profile.toml",
     ):
         target = tmp_path / relative
@@ -777,6 +787,54 @@ def test_fork_ledger_checks_a_wheel_only_fork_release(tmp_path: Path, old: str, 
     text = train.read_text(encoding="utf-8")
     assert old in text
     train.write_text(text.replace(old, new), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=re.escape(message)):
+        load_fork_ledger(root)
+
+
+_SERVE = "packages/serve/pyproject.toml"
+_TRAIN = "packages/train/pyproject.toml"
+_VLLM_DOCKERFILE = "packages/runtime-images/src/posttrain/runtime_images/containers/posttrain-job-kinds/Dockerfile.vllm"
+_VLLM_REVISION = "e7fc2e7b193c4d8d83f9d68e72ee735a28f7a862"
+
+
+@pytest.mark.parametrize(
+    ("relative", "old", "new", "message"),
+    [
+        (
+            _SERVE,
+            'release-tag = "carbonteq-v0.35.0.post1"',
+            'release-tag = "carbonteq-v0.35.0"',
+            "does not match version",
+        ),
+        (
+            _TRAIN,
+            f"vllm.git@{_VLLM_REVISION}",
+            "vllm.git@" + "1" * 40,
+            f"{_TRAIN} does not select",
+        ),
+        (
+            _VLLM_DOCKERFILE,
+            'ARG VLLM_BINARY_WHEEL_SHA256="c1d27131',
+            'ARG VLLM_BINARY_WHEEL_SHA256="d1d27131',
+            "does not install the recorded vLLM ABI wheel",
+        ),
+        (
+            _VLLM_DOCKERFILE,
+            'ARG VLLM_RUNTIME_VERSION="0.35.0.post1+precompiled"',
+            'ARG VLLM_RUNTIME_VERSION="0.35.0+precompiled"',
+            "runtime version does not match vLLM 0.35.0.post1",
+        ),
+    ],
+)
+def test_fork_ledger_cross_checks_the_workspace_vllm_fork(
+    tmp_path: Path, relative: str, old: str, new: str, message: str
+) -> None:
+    root = _fork_ledger_inputs(tmp_path)
+    path = root / relative
+    text = path.read_text(encoding="utf-8")
+    assert old in text
+    path.write_text(text.replace(old, new), encoding="utf-8")
 
     with pytest.raises(ValueError, match=re.escape(message)):
         load_fork_ledger(root)
