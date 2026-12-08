@@ -256,9 +256,9 @@ def test_native_base_reference_uses_adapter_disable_and_remains_frozen(tmp_path)
     after = provider(runtime)
     assert engine.reference_calls == 2
     assert before.policy_version == "frozen-base"
-    for key in before.values:
-        torch.testing.assert_close(before.values[key], after.values[key], rtol=0, atol=0)
-        assert not before.values[key].requires_grad
+    # Frozen scores are one dense tensor over the population.
+    torch.testing.assert_close(before.values, after.values, rtol=0, atol=0)
+    assert not before.values.requires_grad
 
 
 def test_worker_generated_overrides_compose_the_resolved_native_recipe(tmp_path, monkeypatch):
