@@ -25,11 +25,11 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.7.0+cu130torch2.13"
+VERSION = "1.7.0+cu130torch2.14"
 WHEEL = f"causal_conv1d-{VERSION}-cp313-cp313-linux_x86_64.whl"
-WHEEL_SHA256 = "b69f39142ac88cac91cba5f954cb616c50bc49933cd84f349319420470a4947a"
+WHEEL_SHA256 = "d887d4a450147d3c46540006d28840d970631c924683df4222fb40c25e2d5beb"
 SIMPLE = "https://pypi.lan/carbonteq/dev/+simple/causal-conv1d/"
-INDEX_FILE = f"https://pypi.lan/carbonteq/dev/+f/b69/f39142ac88cac/{WHEEL}"  # devpi path: digest prefix
+INDEX_FILE = f"https://pypi.lan/carbonteq/dev/+f/d88/7d4a450147d3c/{WHEEL}"  # devpi path: digest prefix
 MARKER = "sys_platform == 'linux' and platform_machine == 'x86_64'"
 REQUIREMENT = f'"causal-conv1d=={VERSION}; {MARKER}",'
 
