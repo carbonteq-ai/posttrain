@@ -164,47 +164,6 @@ def test_every_evaluation_plan_declares_success_for_every_environment() -> None:
         assert set(plan.success) == {environment.id for environment in plan.environments}
 
 
-def test_automationbench_grpo_environment_is_category_and_budget_driven() -> None:
-    catalog = open_catalog(scope="posttrain-lab")
-    environment = catalog.resolve(CatalogRef("environment", "automationbench-zapier-simple-grpo")).value
-    settings = catalog.resolve(CatalogRef("training", "automationbench/qwen3.5-0.8b/grpo-mtp-smoke-v1")).value
-    training = catalog.resolve(
-        CatalogRef("training", "training/qwen3.5-0.8b-trl-automationbench-lora-thinking@1")
-    ).value
-
-    assert isinstance(environment, EnvironmentBinding)
-    assert isinstance(environment.source, EnvironmentSource)
-    assert environment.source.package == "automationbench-v1"
-    assert environment.source.repository == "https://github.com/carbonteq-ai/verifiers-environments"
-    assert environment.source.revision == "d430dd87c8d6a37c0520acc3624d74f2de31659e"
-    assert environment.source.subdirectory == "environments/automationbench_v1"
-    assert environment.parameters["domains"] == ["simple"]
-    assert environment.parameters["sampling_seed"] == 17
-    assert environment.parameters["toolset"] == "zapier"
-    assert environment.required_inference_capabilities == ("tool-calling",)
-    assert "task_indices" not in environment.parameters
-    assert environment.num_tasks == 2
-    assert environment.num_rollouts == 8
-    assert isinstance(settings, GRPOSettings)
-    assert settings.loop.max_steps == 1
-    assert settings.loop.per_device_batch_size == 1
-    assert settings.loop.gradient_accumulation_steps == 16
-    assert settings.num_generations == environment.num_rollouts
-    assert isinstance(training, TrainingBinding)
-    assert isinstance(training.update, LoRAUpdate)
-    assert training.renderer.reasoning_mode == "thinking"
-    assert training.update.target_modules == r".*[.](o_proj|down_proj)$"
-    assert training.runtime.global_batch_size == 16
-
-    rollout = catalog.resolve(
-        CatalogRef("inference", "inference/qwen3.5-0.8b-vllm-automationbench-rollout-mtp@1")
-    ).value
-    assert isinstance(rollout, InferenceBinding)
-    assert rollout.capabilities == ("tool-calling",)
-    assert rollout.model.conversation.tool_calls is not None
-    assert rollout.model.conversation.tool_calls.id == "qwen3_xml"
-
-
 def test_general_capability_catalog_and_library_qualification_are_pinned() -> None:
     catalog = open_catalog(scope="posttrain-lab")
     plan = catalog.resolve(CatalogRef("evaluation", "general-capability-balanced-v1")).value

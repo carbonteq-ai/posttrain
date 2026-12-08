@@ -54,8 +54,10 @@ Those documents mention AutomationBench only as an example workload.
   `automationbench_v1`, Verifiers and safetensors (5 test modules need them).
 - [ ] Remove the `rl/.posttrain/state` back-links once no session or script uses
   the old paths.
-- [ ] Decide whether the base-catalog AutomationBench entries in
-  `packages/catalog/src/posttrain/catalog/base/` stay as library examples.
+- [x] (2026-12-08) Second pass, approved by the user ("Remove most of the things but
+  keep certain things as example"): removed the remaining AutomationBench code from
+  the framework and kept a few examples (see Decision Log). The base-catalog
+  decision is closed: one environment entry stays as the example.
 
 ## Surprises & Discoveries
 
@@ -80,11 +82,12 @@ Those documents mention AutomationBench only as an example workload.
   the project is experiment configuration and evidence. Date/Author: 2026-12-08, user.
 - Decision: move all AutomationBench gates out of the lab, including parity gates.
   Date/Author: 2026-12-08, user.
-- Decision: keep generic surfaces in the framework: the Verifiers adapter (and its
-  list-valued task facet fix), the base-catalog AutomationBench environment entry,
-  the eval program, the fork consumer page `docs/tooling/automationbench/README.md`
-  and the fork registry, `scripts/qualification/agentic_benchmark` (rollout
-  performance tooling), and the SAMPO multi-run analysis. Date/Author: 2026-12-08, agent.
+- Decision (first pass, partly superseded by the second-pass decision below): keep
+  generic surfaces in the framework: the Verifiers adapter (and its list-valued task
+  facet fix), the base-catalog AutomationBench environment entry, the eval program,
+  the fork consumer page `docs/tooling/automationbench/README.md` and the fork
+  registry, `scripts/qualification/agentic_benchmark` (rollout performance tooling),
+  and the SAMPO multi-run analysis. Date/Author: 2026-12-08, agent.
 - Decision: copy files without history; provenance is recorded in the project
   README (framework main `45013509` and the AutomationBench branches).
   Date/Author: 2026-12-08, agent.
@@ -93,6 +96,54 @@ Those documents mention AutomationBench only as an example workload.
   which checks the commit in `posttrain.pin` and refuses a dirty checkout. The
   project package sits at the repository root so the framework's entry loader
   (which puts the project root on `sys.path`) imports it. Date/Author: 2026-12-08, agent.
+
+- Decision: second pass removes the remaining AutomationBench code from the
+  framework. Removed or moved:
+  - `posttrain.eval.programs.automationbench` (`AGENTIC_SMOKE`,
+    `AUTOMATIONBENCH_PUBLIC`) moved to the project as
+    `automationbench_posttrain/programs.py`, with its test.
+  - The AutomationBench release fork: its `release/forks.toml` entry, the
+    `_automationbench_entry` check in `apps/release/.../fork_ledger.py`, and its
+    line in `release/github-constraints.txt`. No CI workflow mirrored it.
+  - The base-catalog selections `inference/qwen3.5-0.8b-vllm-automationbench-rollout-mtp@1`,
+    `automationbench/qwen3.5-0.8b/grpo-mtp-smoke-v1`,
+    `automationbench/qwen3.5-0.8b/sampo-mtp-capsule-v1` and
+    `training/qwen3.5-0.8b-trl-automationbench-lora-thinking@1` moved unchanged to the
+    project overlay `.posttrain/catalog/automationbench-base-selections.yaml`, so the
+    recorded work packages resolve to the same values. The inert
+    `automationbench-zapier-training` activation alias was removed.
+  - The lab catalog test for those selections moved to the project
+    (`tests/test_catalog_selections.py`).
+  - The advisor rules and calculator keep their measurements, now described as
+    multi-turn tool-use evidence; the advisor test fixture id is generic.
+  - The veRL release gate and the job-kind validator no longer list AutomationBench
+    package names. Concrete environment packages are still rejected by the existing
+    general checks (a Git `environments/` subfolder source, or an unexpected Git
+    package).
+  - The Verifiers bridge no longer checks for the `automationbench-v1` package. Selection
+    parameters `domains`, `toolset` and `search_top_k` map to the taskset for any
+    environment that sets them, which leaves AutomationBench payloads unchanged.
+  - Trackio assessment results now drop any `<name>_capture` info key (an environment
+    world capture) and keep only `<name>_capture_retention`, instead of naming
+    `automationbench_capture`. Comments in the eval adapter, the eval API and
+    `verifiers_evidence.py` are reworded to be generic.
+  - The `AGENTS.md` fork section and `docs/tooling/automationbench/README.md` are now
+    pointers to the project. The old consumer page is the project's
+    `docs/tooling/automationbench-fork-consumer.md`.
+
+  Kept as examples:
+  - the worked examples in the frozen `docs/post-training/01-06`;
+  - the base-catalog environment `automationbench-zapier-simple-grpo` (the reference
+    for a published external Verifiers environment package) and its README table row;
+  - test fixtures with AutomationBench-shaped data that test generic code;
+  - historical docs (`docs/plan`, `docs/releases`, `docs/research`,
+    `docs/architecture`, `docs/decisions`, `CHANGELOG.md`);
+  - the Observatory frontend prefix handling;
+  - `scripts/development/setup-local-trl-env`, which takes an optional AutomationBench
+    checkout;
+  - `scripts/qualification/agentic_benchmark`.
+
+  Date/Author: 2026-12-08, user via the starting session; agent for the details.
 
 ## Outcomes & Retrospective
 

@@ -42,7 +42,7 @@ content-addressed `common`, `data`, and `train` source projection into
 `/opt/posttrain-verl`. `profile.toml` and `release_gate.py` bind the projection
 path, Python-path variable, package set, worker module, and dormant/ready Bake
 state to the actual Docker definition. The shared kind image must not contain
-GSM8K, AutomationBench, or another concrete environment package.
+GSM8K or any other concrete environment package.
 
 Pinned binary wheels whose installation order is significant use the persistent
 BuildKit cache `posttrain-verl-wheels`. Entries are named by SHA-256 digest,

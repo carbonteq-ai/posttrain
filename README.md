@@ -484,7 +484,7 @@ large GPU backends. Select one workspace profile when working on training:
 # Transformers + the pinned TRL fork: SFT, DPO, and trainer tests
 uv sync --all-packages --extra gpu-train --locked --python 3.13
 
-# TRL + vLLM + Verifiers + AutomationBench: GRPO, DAPO, SAMPO, distillation
+# TRL + vLLM + Verifiers: GRPO, DAPO, SAMPO, distillation
 uv sync --all-packages --extra gpu-posttrain --locked --python 3.13
 ```
 

@@ -706,7 +706,6 @@ def test_readiness_receipt_binds_the_exact_source_tree_and_selected_forks(tmp_pa
         "causal-conv1d",
         "verl",
         "vllm",
-        "automationbench",
         "dstack",
     }
 
@@ -732,7 +731,6 @@ def test_fork_ledger_cross_checks_direct_runtime_environment_and_service_boundar
     assert entries["vllm"].artifacts["source_archive_sha256"] == (
         "7ba6018dd6bbc5872876c69a661cf136a6705221f937c3b5cbd826483c476bcb"
     )
-    assert entries["automationbench"].artifacts["environment_revision"] == ("d430dd87c8d6a37c0520acc3624d74f2de31659e")
     assert entries["dstack"].required is False
     assert entries["dstack"].deployed_image and "@sha256:" in entries["dstack"].deployed_image
     assert render_fork_ledger(repository_root)["schema"] == "posttrain.fork-ledger.v1"
@@ -745,7 +743,6 @@ def _fork_ledger_inputs(tmp_path: Path) -> Path:
         "packages/tracking-trackio/pyproject.toml",
         "packages/train/pyproject.toml",
         "packages/runtime-images/src/posttrain/runtime_images/containers/posttrain-job-kinds/verl-py313/profile.toml",
-        "packages/eval/src/posttrain/eval/programs/automationbench.py",
     ):
         target = tmp_path / relative
         target.parent.mkdir(parents=True, exist_ok=True)

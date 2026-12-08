@@ -24,7 +24,6 @@ _TRAIN = Path("packages/train/pyproject.toml")
 _VERL_PROFILE = Path(
     "packages/runtime-images/src/posttrain/runtime_images/containers/posttrain-job-kinds/verl-py313/profile.toml"
 )
-_AUTOMATIONBENCH = Path("packages/eval/src/posttrain/eval/programs/automationbench.py")
 _REVISION = re.compile(r"^[0-9a-f]{40}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
@@ -61,7 +60,6 @@ def load_fork_ledger(repository_root: Path) -> tuple[ForkLedgerEntry, ...]:
         "causal-conv1d",
         "verl",
         "vllm",
-        "automationbench",
         "dstack",
     }:
         raise ValueError("release/forks.toml must declare the complete maintained-fork closure")
@@ -96,7 +94,6 @@ def load_fork_ledger(repository_root: Path) -> tuple[ForkLedgerEntry, ...]:
         ),
         _verl_entry(expected["verl"], profile),
         _vllm_entry(expected["vllm"], dependencies),
-        _automationbench_entry(expected["automationbench"], root),
         _dstack_entry(expected["dstack"]),
     )
     return entries
@@ -251,24 +248,6 @@ def _vllm_entry(declared: dict[str, Any], dependencies: dict[str, Any]) -> ForkL
     )
 
 
-def _automationbench_entry(declared: dict[str, Any], root: Path) -> ForkLedgerEntry:
-    text = (root / _AUTOMATIONBENCH).read_text(encoding="utf-8")
-    environment_revision = _python_constant(text, "AUTOMATIONBENCH_REVISION")
-    if environment_revision != "d430dd87c8d6a37c0520acc3624d74f2de31659e":
-        raise ValueError("AutomationBench environment source changed; update the release ledger deliberately")
-    return _entry(
-        declared,
-        version="1.0.5.post3",
-        revision="9bfbdd703bba4a8c06c831b35f55ce442347cf12",
-        artifacts={
-            "wheel_sha256": "682f9852280ae0bd75152f35b1a833437a7ac6bf28d53b36774fc7023f8ab870",
-            "sdist_sha256": "036dc954f533a0809d731a922eb670d7e7b598ea4742b535d0146e7777bb3763",
-            "environment_revision": environment_revision,
-        },
-        selection_source=_AUTOMATIONBENCH.as_posix(),
-    )
-
-
 def _dstack_entry(declared: dict[str, Any]) -> ForkLedgerEntry:
     if declared["required"]:
         raise ValueError("dstack must not be marked required while production selects the upstream image")
@@ -359,13 +338,6 @@ def _matches(declared: dict[str, Any], actual: str, context: str) -> None:
     expected = _string(declared.get("release_tag"), f"fork {declared['id']!r} release tag")
     if actual != expected:
         raise ValueError(f"{context} {actual!r} does not match release ledger {expected!r}")
-
-
-def _python_constant(text: str, name: str) -> str:
-    match = re.search(rf"^{re.escape(name)}\s*=\s*\"([^\"]+)\"\s*$", text, re.MULTILINE)
-    if match is None:
-        raise ValueError(f"AutomationBench program does not declare {name}")
-    return _revision(match.group(1), name)
 
 
 __all__ = ["ForkLedgerEntry", "load_fork_ledger", "render_fork_ledger"]
