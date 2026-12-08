@@ -723,16 +723,17 @@ def test_fork_ledger_cross_checks_direct_runtime_environment_and_service_boundar
 
     assert entries["carbonteq-trackio"].version == "0.31.5.post14.dev36"
     assert entries["trl"].revision == "ef3e0375830867a51433d29a1a7cfe6b760fb9f4"
-    assert entries["verl"].release_tag == "carbonteq-v0.9.0.post9"
+    assert entries["verl"].release_tag == "carbonteq-v0.10.0.post1"
     assert entries["causal-conv1d"].revision == "d44a4a845fdfb88b582909c08e2f0dc899ed8fc0"
     assert entries["causal-conv1d"].artifacts == {
         "wheel_sha256": "d887d4a450147d3c46540006d28840d970631c924683df4222fb40c25e2d5beb",
         "wheel_filename": "causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl",
     }
-    assert entries["vllm"].artifacts["source_archive_sha256"] == (
-        "7ba6018dd6bbc5872876c69a661cf136a6705221f937c3b5cbd826483c476bcb"
-    )
-    assert entries["vllm"].version == "0.29.1.dev4"
+    # The veRL kind overlays the same vLLM fork release as the workspace.
+    assert entries["vllm"].release_tag == entries["vllm-workspace"].release_tag == "carbonteq-v0.35.0.post1"
+    assert entries["vllm"].revision == entries["vllm-workspace"].revision
+    assert entries["vllm"].artifacts == entries["vllm-workspace"].artifacts
+    assert entries["vllm"].version == "0.35.0.post1"
     assert entries["vllm-workspace"].version == "0.35.0.post1"
     assert entries["vllm-workspace"].revision == "e7fc2e7b193c4d8d83f9d68e72ee735a28f7a862"
     assert entries["vllm-workspace"].artifacts == {
@@ -1339,8 +1340,8 @@ def test_required_fork_index_check_uses_every_python_fork_hash(monkeypatch: pyte
         "carbonteq_renderers-0.1.12.post1.dev4.tar.gz",
         # Wheel-only fork release: the retained platform wheel, no sdist.
         "causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl",
-        "verl-0.9.0.post9-py3-none-any.whl",
-        "verl-0.9.0.post9.tar.gz",
+        "verl-0.10.0.post1-py3-none-any.whl",
+        "verl-0.10.0.post1.tar.gz",
     }
 
 

@@ -40,19 +40,20 @@ required = true
 id = "verl"
 scope = "runtime-kind"
 repository = "https://github.com/carbonteq-ai/verl"
-release_tag = "carbonteq-v0.9.0.post9"
+release_tag = "carbonteq-v0.10.0.post1"
 required = true
 
 [[fork]]
 id = "vllm"
 scope = "runtime-kind-source-overlay"
 repository = "https://github.com/carbonteq-ai/vllm"
-release_tag = "carbonteq-v0.29.1.dev4"
+release_tag = "carbonteq-v0.35.0.post1"
 required = true
 
 # The vLLM v0.35 fork selected by the serve/train packages and the vLLM job
 # kinds (Git source over an upstream precompiled wheel). The `vllm` entry above
-# is the older fork the veRL runtime kind still overlays.
+# is read from the veRL kind profile; the release ledger requires both entries
+# to name the same fork release (tag, commit, source archive and binary wheel).
 [[fork]]
 id = "vllm-workspace"
 scope = "workspace-git-source"

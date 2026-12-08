@@ -6,10 +6,11 @@ the dormant `online-rl-verl-py313` kind image.
 Current inputs:
 
 1. `pyproject.toml` selects CarbonTeq veRL
-   `8e513f3bf3bfccb4c413846b5eb184e0b42ea9d8` (`0.9.0.post9`), CarbonTeq vLLM
-   `f09e4479123d348cee87d217c695a22f9b2daacc`, and the framework's Verifiers
-   core `74dd3fbf176d60cb0070f2408bc8a597bbfc099e` with no concrete
-   environment packages and no editable or path sources.
+   `0ddcbdf209ec54e49ca32b0d800f508c567fba6a` (`0.10.0.post1`), CarbonTeq vLLM
+   `e7fc2e7b193c4d8d83f9d68e72ee735a28f7a862` (`carbonteq-v0.35.0.post1`, the
+   same fork the workspace selects), torch 2.14.0+cu130, transformers 5.25.1,
+   and the framework's Verifiers core with no concrete environment packages
+   and no editable or path sources.
 2. `uv.lock` is generated for exact Python `3.13.12`.
 3. `backend-constraints.txt` is the exact, hash-bound export of that lock used
    while packaging veRL environment wheels. It prevents workspace dependency
@@ -18,7 +19,8 @@ Current inputs:
 4. `profile.toml` records the fork revision and both content digests.
 5. The image verifies the upstream commit-specific vLLM x86_64 ABI3 wheel at
    SHA-256
-   `2b8f85d32b952cb05743c2edb02c4ae5be59921445b97069a609f186fdf6c5f0`
+   `c1d271311e83a8272ef2b596f28f1145599dde26acdcc38046bb306fc762475b`
+   (upstream v0.35.0)
    and uses its compiled extensions as the binary base for the Python-only
    CarbonTeq fork delta.
 
@@ -56,7 +58,7 @@ Regenerate the lock after changing `pyproject.toml`:
 
 ```bash
 cd containers/posttrain-job-kinds/verl-py313/release
-uv lock --python 3.13.12
+UV_SYSTEM_CERTS=1 mise exec uv@0.12.3 -- uv lock --python 3.13.12
 uv export \
   --frozen \
   --no-dev \

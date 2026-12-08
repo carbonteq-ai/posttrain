@@ -103,7 +103,27 @@ def load_fork_ledger(repository_root: Path) -> tuple[ForkLedgerEntry, ...]:
         _vllm_workspace_entry(expected["vllm-workspace"], root),
         _dstack_entry(expected["dstack"]),
     )
+    _require_one_vllm_fork(entries)
     return entries
+
+
+def _require_one_vllm_fork(entries: tuple[ForkLedgerEntry, ...]) -> None:
+    """Both vLLM entries must name the same fork release.
+
+    `vllm` is read from the veRL kind profile and `vllm-workspace` from the
+    serve/train packages and the vLLM job kinds. They stay separate entries
+    because their selection sources differ, but a release ships exactly one
+    vLLM fork: the same tag, commit, version, source archive and binary wheel.
+    """
+
+    by_id = {entry.id: entry for entry in entries}
+    verl_vllm, workspace_vllm = by_id["vllm"], by_id["vllm-workspace"]
+    for field in ("release_tag", "revision", "version", "artifacts"):
+        if getattr(verl_vllm, field) != getattr(workspace_vllm, field):
+            raise ValueError(
+                f"the veRL profile's vLLM {field} {getattr(verl_vllm, field)!r} does not match "
+                f"the workspace vLLM fork {getattr(workspace_vllm, field)!r}"
+            )
 
 
 def render_fork_ledger(repository_root: Path) -> dict[str, object]:
