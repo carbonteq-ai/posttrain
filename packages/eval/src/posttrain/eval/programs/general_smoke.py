@@ -14,7 +14,7 @@ from ..requests import (
 
 VERIFIERS_REVISION = "b735637e3b32ab4d6ca0c3b8a4f6729682ce4ce7"
 VERIFIERS_REPOSITORY = "https://github.com/carbonteq-ai/verifiers"
-ENVIRONMENTS_REVISION = "30f9129ebaf4b24b3b6932ea510560752d226b04"
+ENVIRONMENTS_REVISION = "494b91221820627742dbc5d5afef757b1529dd86"
 ENVIRONMENTS_REPOSITORY = "https://github.com/carbonteq-ai/verifiers-environments"
 
 

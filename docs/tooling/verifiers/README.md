@@ -11,8 +11,8 @@
 > profiles, the veRL backend project and `general_smoke.py` select it.
 
 The environment packages select dev111 from
-`verifiers-environments@30f9129ebaf4b24b3b6932ea510560752d226b04` (automationbench-v1 0.5.2, gsm8k-v1 0.3.3, the
-others 0.1.3). It is a pin-only change over `d430dd87`: Verifiers dev109 to dev111 and mcp 2.0 to 2.2. The framework
+`verifiers-environments@494b91221820627742dbc5d5afef757b1529dd86` (automationbench-v1 0.5.2, gsm8k-v1 0.3.3, the
+others 0.1.3). Over `d430dd87` it selects Verifiers dev111 (mcp 2.0 to 2.2) and widens `datasets` to `<6`, since 0.5.0 locks datasets 5.2.0 and the old `<5` cap made gsm8k-v1 unresolvable in the veRL kind image. The framework
 catalog, CLI scaffold, `general_smoke.py`, release constraints and CI move to it, and the lab qualification catalogs
 (algorithm, gemma4, starter, precision) move from `11f4d712` to it, so their environments no longer select Verifiers
 `e6a3d9bb` alongside the framework's `b735637e`.

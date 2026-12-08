@@ -1882,7 +1882,7 @@ def test_ci_installs_environments_against_and_requires_the_locked_verifiers(tmp_
     assert "--constraint /tmp/locked-verifiers.txt" in workflow
     assert ".venv/bin/python scripts/ci/locked_verifiers.py check" in workflow
     # Every environment package CI installs pins the framework's Verifiers.
-    assert "verifiers-environments.git@30f9129ebaf4b24b3b6932ea510560752d226b04" in workflow
+    assert "verifiers-environments.git@494b91221820627742dbc5d5afef757b1529dd86" in workflow
     assert "d994073b9632e73c96a57865683133d7a6ebc4bf" not in workflow
 
     try:

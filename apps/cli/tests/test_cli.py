@@ -943,11 +943,11 @@ def test_init_grpo_template_declares_environment_and_selected_extras(
     work_package = (project / ".posttrain" / "work_packages" / "grpo.yaml").read_text(encoding="utf-8")
     assert '"posttrain[observatory,trackio,trl,verifiers]' in pyproject
     assert "carbonteq-ai/verifiers.git@b735637e" in pyproject
-    assert "gsm8k-v1 @ git+https://github.com/carbonteq-ai/verifiers-environments.git@30f9129e" in pyproject
+    assert "gsm8k-v1 @ git+https://github.com/carbonteq-ai/verifiers-environments.git@494b9122" in pyproject
     environment = (project / ".posttrain" / "catalog" / "environments.yaml").read_text(encoding="utf-8")
     assert "starter-gsm8k-train" in work_package
     assert "package: gsm8k-v1" in environment
-    assert "revision: 30f9129ebaf4b24b3b6932ea510560752d226b04" in environment
+    assert "revision: 494b91221820627742dbc5d5afef757b1529dd86" in environment
     from posttrain.catalog import load_project_layout
     from posttrain.project import load_project_pack_config
 
