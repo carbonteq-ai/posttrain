@@ -322,10 +322,7 @@ def validate_repository_integration(
             ("precompiled fork install", "VLLM_USE_PRECOMPILED=1"),
             ("fork-qualified runtime version", 'VLLM_VERSION_OVERRIDE="${VLLM_RUNTIME_VERSION}"'),
             ("deterministic backend bytecode", "compileall --invalidation-mode checked-hash"),
-            (
-                "binary wheel checksum",
-                "2b8f85d32b952cb05743c2edb02c4ae5be59921445b97069a609f186fdf6c5f0",
-            ),
+            ("binary wheel checksum", profile.dependencies["vllm_binary_wheel_sha256"]),
             ("shared-heavy policy", "shared-heavy.toml"),
             ("shared fallback validator", "validate_shared_fallback.py"),
             ("shared-heavy control root", "--control-site"),
@@ -341,11 +338,11 @@ def validate_repository_integration(
             ("fail-closed wheel cache validation", "sha256sum --check --status"),
             (
                 "pinned CUTLASS base wheel",
-                "61097c5c355e1e42f8531efd4e8ead0ba61ae1ab6b0b9acfcbf2ca665b3dae5a",
+                "5e36773748f5a8061afe999264f1c3dccc5ff18ec9548a9c769d8e72632c8b00",
             ),
             (
                 "pinned CUTLASS CUDA 13 wheel",
-                "2f86fe8d1a7ef510b853a3800cbf324401a12fdc770cccf4ac5e20a9d0c7d1bd",
+                "41378cfa94ef3e74084d5157064ea807a92096123d378697a2d58bdbd582240a",
             ),
             ("deterministic source revision marker", ".posttrain-source-revision"),
             ("deterministic source snapshot", "rm -rf /opt/posttrain-verl/workdir/.git"),
