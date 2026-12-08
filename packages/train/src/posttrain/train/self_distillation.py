@@ -26,12 +26,17 @@ type ChatMessage = Mapping[str, JsonValue]
 
 @dataclass(frozen=True, slots=True)
 class ChainSegment:
-    """One action (sampled by the policy) or context (rendered environment input) segment."""
+    """One action (sampled by the policy) or context (rendered environment input) segment.
+
+    ``text`` is an action's decoded text (special tokens skipped), the reply as the policy's parser read it; the
+    rollout host fills it so providers can read what the policy wrote without a tokenizer.
+    """
 
     kind: Literal["action", "context"]
     token_ids: tuple[int, ...]
     logprobs: tuple[float, ...] = ()
     messages: tuple[ChatMessage, ...] | None = None
+    text: str | None = None
 
     def __post_init__(self) -> None:
         if not self.token_ids:
@@ -42,6 +47,8 @@ class ChainSegment:
             raise ValueError("context segments carry no sampling log-probabilities")
         if self.logprobs and not all(math.isfinite(value) for value in self.logprobs):
             raise ValueError("sampling log-probabilities must be finite")
+        if self.kind == "context" and self.text is not None:
+            raise ValueError("only action segments carry decoded text")
 
 
 @dataclass(frozen=True, slots=True)

@@ -16,6 +16,7 @@ import shutil
 import time
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -32,6 +33,7 @@ from ...online_rl import (
 from ...requests import SelfDistillationRequest
 from ...results import TrainingSummary
 from ...self_distillation import (
+    ExactTokenChain,
     SelfDistillationEpisode,
     TeacherView,
     TurnRecorder,
@@ -163,10 +165,19 @@ def round_examples(request: SelfDistillationRequest, round_number: int) -> Rollo
     )
 
 
-def _final_text(tokenizer: Any, chain: Any, think_close: str = "</think>") -> str:
+def _with_action_text(tokenizer: Any, chain: ExactTokenChain) -> ExactTokenChain:
+    segments = tuple(
+        replace(segment, text=tokenizer.decode(list(segment.token_ids), skip_special_tokens=True))
+        if segment.kind == "action"
+        else segment
+        for segment in chain.segments
+    )
+    return replace(chain, segments=segments)
+
+
+def _final_text(chain: ExactTokenChain, think_close: str = "</think>") -> str:
     last = next(segment for segment in reversed(chain.segments) if segment.kind == "action")
-    text = tokenizer.decode(list(last.token_ids), skip_special_tokens=True)
-    return text.split(think_close, 1)[-1].strip()
+    return (last.text or "").split(think_close, 1)[-1].strip()
 
 
 def episodes_from_rollouts(
@@ -185,6 +196,7 @@ def episodes_from_rollouts(
         if isinstance(chain, str):
             excluded.append({"episode_id": trace_id, "reason": chain})
             continue
+        chain = _with_action_text(tokenizer, chain)
         group = groups.get(batch.rollout_ids[index]) if index < len(batch.rollout_ids) else None
         episodes.append(
             SelfDistillationEpisode(
@@ -194,7 +206,7 @@ def episodes_from_rollouts(
                 reward=float(rollout.reward),
                 is_truncated=rollout.is_truncated,
                 chain=chain,
-                final_text=_final_text(tokenizer, chain),
+                final_text=_final_text(chain),
                 native_trace=rollout.trace,
             )
         )

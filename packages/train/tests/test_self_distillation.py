@@ -376,6 +376,11 @@ class TestChains:
         assert [e.episode_id for e in episodes] == ["trace-0"]
         assert episodes[0].final_text == "Answer 12" and episodes[0].prompt_group_id == batch.prompt_group_ids[0]
         assert episodes[0].native_trace is rollouts[0].trace
+        actions = [segment for segment in episodes[0].chain.segments if segment.kind == "action"]
+        assert [segment.text for segment in actions] == [
+            "thinking</think>\n\nAnswer 10 11",
+            "thinking</think>\n\nAnswer 12",
+        ]
         assert excluded == [{"episode_id": "trace-1", "reason": "first_prompt_not_recorded"}]
 
 

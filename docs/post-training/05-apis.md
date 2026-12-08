@@ -924,7 +924,7 @@ The `teacher_context` provider is a selection inside the settings (`none`,
 `outcome`, or a project `package.module:callable`), so task feedback stays in
 the project or environment. A provider is called with one
 `SelfDistillationEpisode` (episode and prompt-group ids, reward, truncation,
-exact token chain, final text, and `native_trace`: the rollout's unchanged
+exact token chain with each action's decoded text, final text, and `native_trace`: the rollout's unchanged
 native `TraceObservation`), every episode of its prompt group in the round, and
 the settings; it returns a `TeacherView` or `None` to exclude the episode.
 `SelfDistillationSettings.untrained_call_parameters` names tool-call parameters
