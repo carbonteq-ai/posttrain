@@ -280,8 +280,8 @@ def project_verifiers_trace_facts(
 def _environment_metrics(record: Mapping[str, object]) -> tuple[dict[str, float], bool]:
     """The native record's numeric per-episode metrics, bounded; the second value is False when some were dropped.
 
-    Verifiers environments report their own diagnostics here (AutomationBench's
-    `tool_mistakes`, `tool_unknown_id`, ...). Names are the environment's, kept as given;
+    Verifiers environments report their own diagnostics here (for example a tool-use
+    environment's `tool_mistakes` or `tool_unknown_id`). Names are the environment's, kept as given;
     non-numeric, non-finite and over-long entries are skipped, and no meaning is attached.
     """
 

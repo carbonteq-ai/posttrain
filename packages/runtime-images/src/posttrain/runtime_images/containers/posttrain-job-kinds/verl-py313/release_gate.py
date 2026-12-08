@@ -18,9 +18,6 @@ FORBIDDEN_PACKAGES = frozenset(
     {
         "alphabet-sort-v1",
         "alphabet-sort",
-        "automation-bench",
-        "automationbench",
-        "automationbench-v1",
         "code-golf-v1",
         "code-golf",
         "gsm8k-v1",

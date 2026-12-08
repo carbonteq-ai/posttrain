@@ -167,7 +167,7 @@ class Task:
     oversampling: bool = False
     """The step refills zero-variance groups (active or dynamic sampling)."""
     typical_context_fraction: float = 0.35
-    """Average live context as a fraction of the maximum. Measured: AutomationBench
+    """Average live context as a fraction of the maximum. Measured: multi-turn tool-use
     episodes averaged about 35% of their 24,576-token budget, and a KV cache sized
     for that fraction recomputed only 0.1% of reusable context at 32 concurrent
     episodes (docs/plan/agentic-workload-inference-optimization.md)."""
@@ -253,7 +253,7 @@ def suggest(hardware: Hardware, architecture: Architecture, task: Task, *, weigh
         Setting(
             "max_model_len",
             context,
-            "prompt plus completion budget, rounded to 256; shorter contexts fail long episodes outright (4% of LFM2.5 AutomationBench episodes at 24,576)",
+            "prompt plus completion budget, rounded to 256; shorter contexts fail long episodes outright (4% of LFM2.5 multi-turn tool-use episodes at 24,576)",
         )
     )
 

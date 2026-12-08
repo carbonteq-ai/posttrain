@@ -234,9 +234,11 @@ def training_verifiers_results(record: Mapping[str, Any]) -> dict[str, Any]:
         result["credit_assignment_results"] = _assignments(result.pop("credit_assignments"))
     info = result.get("info")
     if isinstance(info, dict):
-        if "automationbench_capture" in info:
-            info.pop("automationbench_capture")
-            info["automationbench_capture_retention"] = "artifact_only"
+        # Environments report world captures (state snapshots) as `<name>_capture`;
+        # they stay in the run artifact and only their retention is tracked.
+        for key in [key for key in info if isinstance(key, str) and key.endswith("_capture")]:
+            info.pop(key)
+            info[f"{key}_retention"] = "artifact_only"
         if "judge_calls" in info:
             calls = _rows(info.pop("judge_calls"))
             info["judge_call_results"] = [_fields(_object(call), ("name",)) for call in calls]

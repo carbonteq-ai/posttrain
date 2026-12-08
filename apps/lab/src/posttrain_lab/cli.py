@@ -47,13 +47,10 @@ from posttrain_tracking_trackio import TrackioBackend, TrackioSettings
 from posttrain_tracking_wandb import WandbBackend, WandbSettings, wandb_artifact_name
 
 from .catalog import (
-    AUTOMATIONBENCH_ZAPIER_GRPO,
     LFM25_DPO,
     LFM25_SFT,
     LFM25_TRL_LORA,
     LFM25_TRL_QLORA,
-    QWEN35_AUTOMATIONBENCH_GRPO_MTP,
-    QWEN35_AUTOMATIONBENCH_TRL_LORA_THINKING,
     QWEN35_DISTILL,
     QWEN35_DISTILL_TRL_LORA,
     QWEN35_DPO,
@@ -126,7 +123,6 @@ def _parser() -> argparse.ArgumentParser:
             "gsm8k-qwen-grpo-smoke",
             "gsm8k-qwen-grpo-mtp-smoke",
             "gsm8k-qwen-0.8b-grpo-mtp-smoke",
-            "automationbench-zapier-qwen-0.8b-grpo-mtp-smoke",
             "gsm8k-qwen-distill-smoke",
             "gsm8k-qwen-self-distill-smoke",
             "gsm8k-qwen-peft-eval",
@@ -645,28 +641,11 @@ def main(arguments: list[str] | None = None) -> None:
         "gsm8k-qwen-grpo-smoke",
         "gsm8k-qwen-grpo-mtp-smoke",
         "gsm8k-qwen-0.8b-grpo-mtp-smoke",
-        "automationbench-zapier-qwen-0.8b-grpo-mtp-smoke",
     }:
-        automationbench = args.job == "automationbench-zapier-qwen-0.8b-grpo-mtp-smoke"
-        small_model = automationbench or args.job == "gsm8k-qwen-0.8b-grpo-mtp-smoke"
+        small_model = args.job == "gsm8k-qwen-0.8b-grpo-mtp-smoke"
         if args.training_backend == "verl" and not small_model:
-            raise SystemExit(
-                "the local 8 GiB veRL qualification is restricted to "
-                "gsm8k-qwen-0.8b-grpo-mtp-smoke or "
-                "automationbench-zapier-qwen-0.8b-grpo-mtp-smoke"
-            )
-        if automationbench:
-            model = qwen_student
-            settings = QWEN35_AUTOMATIONBENCH_GRPO_MTP
-            inference = _selection(
-                catalog,
-                "inference",
-                "inference/qwen3.5-0.8b-vllm-automationbench-rollout-mtp@1",
-                InferenceBinding,
-            )
-            training_base = QWEN35_AUTOMATIONBENCH_TRL_LORA_THINKING
-            environment: EnvironmentBinding | CatalogRef = CatalogRef("environment", AUTOMATIONBENCH_ZAPIER_GRPO.id)
-        elif small_model:
+            raise SystemExit("the local 8 GiB veRL qualification is restricted to gsm8k-qwen-0.8b-grpo-mtp-smoke")
+        if small_model:
             model = qwen_student
             settings = replace(
                 QWEN35_GRPO_MTP,
@@ -749,8 +728,7 @@ def main(arguments: list[str] | None = None) -> None:
         package = _one_job_package(
             project_id=project,
             work_package_id=(
-                f"train/{qwen_student.id if small_model else qwen.id}/"
-                f"grpo-{training.update.kind}-{'automationbench-zapier' if automationbench else 'gsm8k'}-smoke"
+                f"train/{qwen_student.id if small_model else qwen.id}/grpo-{training.update.kind}-gsm8k-smoke"
             ),
             stage="train",
             job_id="grpo",

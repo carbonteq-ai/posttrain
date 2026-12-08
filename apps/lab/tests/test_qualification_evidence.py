@@ -87,13 +87,13 @@ def test_local_validator_reads_updates_rollouts_and_model_artifacts(tmp_path: Pa
 
 
 def test_acceptance_reports_remote_observation_gaps() -> None:
-    scenario = scenario_by_id("automationbench-qwen35-08b-grpo-10")
-    local = LocalAlgorithmEvidence(10, 40, 40, True, True, True, "a", "b", 10.0)
+    scenario = scenario_by_id("gsm8k-qwen35-08b-grpo-15")
+    local = LocalAlgorithmEvidence(15, 120, 120, True, True, True, "a", "b", 10.0)
     remote = RemoteAlgorithmEvidence(
         status="succeeded",
         trace_count=0,
-        optimizer_updates=10,
-        gradient_points=10,
+        optimizer_updates=15,
+        gradient_points=15,
         reward_std_points=0,
         rollout_population_points=0,
         nonzero_gradient_observed=True,

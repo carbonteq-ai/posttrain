@@ -31,9 +31,6 @@ packages with the primary CLI and **no** `--host`:
 ```bash
 uv run --package posttrain-lab posttrain --project-root apps/lab work-package validate \
   foundation_screen.yaml
-
-uv run --package posttrain-lab posttrain --project-root apps/lab work-package validate \
-  automationbench_zapier_grpo.yaml
 ```
 
 Remote GPU release evidence uses the Lab-owned

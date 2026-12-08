@@ -41,7 +41,6 @@ RUNTIME_VARIANTS = (
 FORBIDDEN_ENVIRONMENTS = (
     "alphabet-sort",
     "alphabet_sort",
-    "automationbench",
     "code-golf",
     "code_golf",
     "gsm8k",

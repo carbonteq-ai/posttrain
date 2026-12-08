@@ -362,7 +362,7 @@ async def _run(context: EvaluationContext, request: EvaluateRequest, output_dir:
     try:
         while not task.done():
             context.cancellation.raise_if_cancelled()
-            # Parsing and validating an episode can take seconds (AutomationBench episodes
+            # Parsing and validating an episode can take seconds (multi-turn tool-use episodes
             # reach hundreds of MB); off the event loop, rollouts keep running meanwhile.
             # Only this coroutine touches the synchronizer, one drain at a time.
             await asyncio.to_thread(sync.drain)

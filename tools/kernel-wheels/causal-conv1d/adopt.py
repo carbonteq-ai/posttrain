@@ -37,7 +37,7 @@ ROOT = Path(__file__).resolve().parents[3]
 KINDS = ROOT / "packages/runtime-images/src/posttrain/runtime_images/containers/posttrain-job-kinds"
 VERL = KINDS / "verl-py313"
 CATALOG_LOCKS = ROOT / "packages/catalog/src/posttrain/catalog/base/locks.toml"
-LAB_OVERLAY = ROOT / "apps/lab/.posttrain/catalog/lfm26-automationbench-comparison.yaml"
+LAB_OVERLAYS = ROOT / "apps/lab/.posttrain/catalog"
 DEV_INDEX = (
     '[[tool.uv.index]]\nname = "carbonteq-dev"\nurl = "https://pypi.lan/carbonteq/dev/+simple/"\nexplicit = true\n'
 )
@@ -182,7 +182,10 @@ def relock() -> None:
     new_digest = hashlib.sha256((ROOT / "uv.lock").read_bytes()).hexdigest()
     if new_digest not in CATALOG_LOCKS.read_text(encoding="utf-8"):
         raise SystemExit("posttrain-release lock-dependencies did not record the new uv.lock digest")
-    LAB_OVERLAY.write_text(LAB_OVERLAY.read_text(encoding="utf-8").replace(old_digest, new_digest), encoding="utf-8")
+    for overlay in sorted(LAB_OVERLAYS.glob("*.yaml")):
+        text = overlay.read_text(encoding="utf-8")
+        if old_digest in text:
+            overlay.write_text(text.replace(old_digest, new_digest), encoding="utf-8")
     for path in sorted((KINDS / "locks").glob("*.lock.txt")):
         if any(line.startswith("causal-conv1d") for line in path.read_text(encoding="utf-8").splitlines()):
             print(f"causal-conv1d locked in {path.name}")

@@ -233,7 +233,6 @@ def test_research_lock_is_rejected_as_kind_image_input() -> None:
 
     errors = release_gate._validate_lock(profile, research_lock)
 
-    assert "concrete environment package leaked into veRL kind lock: automation-bench" in errors
     assert "concrete environment package leaked into veRL kind lock: gsm8k-v1" in errors
     assert "local/editable source is forbidden in release lock: verl" in errors
 
