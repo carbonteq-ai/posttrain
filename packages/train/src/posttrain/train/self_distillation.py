@@ -14,7 +14,7 @@ import importlib
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Literal, Protocol
+from typing import Literal, Protocol, cast
 
 from posttrain.common import JsonValue
 
@@ -195,7 +195,8 @@ def resolve_teacher_context_provider(name: str) -> TeacherContextProvider:
     provider = getattr(importlib.import_module(module_name), attribute, None)
     if not callable(provider):
         raise ValueError(f"teacher context provider {name!r} is not callable")
-    return provider
+    # An imported callable is trusted to follow the protocol; its signature is not checked here.
+    return cast(TeacherContextProvider, provider)
 
 
 @dataclass(slots=True)

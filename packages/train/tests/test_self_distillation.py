@@ -266,7 +266,9 @@ class TestTeacherContext:
         sys.modules["self_distill_test_provider"] = module
         try:
             provider = resolve_teacher_context_provider("self_distill_test_provider:view")
-            assert provider(_episode("e", 0.0), [], _settings()).first_message == "x"
+            view = provider(_episode("e", 0.0), [], _settings())
+            assert view is not None
+            assert view.first_message == "x"
         finally:
             del sys.modules["self_distill_test_provider"]
         with pytest.raises(ValueError):
