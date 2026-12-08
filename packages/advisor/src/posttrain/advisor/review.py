@@ -17,7 +17,7 @@ from typing import Any
 from posttrain.common import ConfigurationIssue, JsonValue
 from posttrain.common.validation import ConfigurationSeverity
 
-from .calculator import Architecture, Hardware, Purpose, Suggestion, Task, suggest
+from .calculator import GIB, Architecture, Hardware, Purpose, Suggestion, Task, suggest
 from .rules import TRL_ROLLOUT_ENGINE_KEYS, rule_findings
 from .snapshot import (
     Seat,
@@ -309,6 +309,9 @@ def recommend(snapshot: Snapshot, seat: Seat, load_architecture: ArchitectureLoa
     suggestion = _only_consumed_keys(snapshot, seat, suggestion)
     payload = recommendation_payload(str(variant), hardware, task, suggestion, seat.resolved["engine"])
     payload["binding_id"] = seat.label
+    capacity = current_kv_capacity(engine, hardware, architecture, suggestion)
+    if capacity is not None:
+        payload["current_kv_capacity"] = capacity
     settings, environment = settings_seat(snapshot), environment_seat(snapshot)
     if task.purpose == "rollout" and settings is not None:
         payload["settings_role"] = settings.role
@@ -316,6 +319,50 @@ def recommend(snapshot: Snapshot, seat: Seat, load_architecture: ArchitectureLoa
         payload["environment_role"] = environment.role
         payload["environment_max_concurrent"] = environment.resolved.get("max_concurrent")
     return payload
+
+
+def current_kv_capacity(
+    engine: Mapping[str, Any], hardware: Hardware, architecture: Architecture, suggestion: Suggestion
+) -> dict[str, JsonValue] | None:
+    """Estimate the KV cache the binding's *recorded* settings give, in tokens and full-length sequences.
+
+    vLLM sizes the cache from ``kv_cache_memory_bytes`` when it is set, and otherwise from
+    ``gpu_memory_utilization`` times device memory minus weights, CUDA graphs and workspace (taken
+    from the calculator's estimates). Windowed attention layers are counted at their full window.
+    """
+
+    devices = max(hardware.accelerator_count, 1)
+    dtype = engine.get("kv_cache_dtype")
+    dtype_bytes = 1 if isinstance(dtype, str) and dtype.startswith("fp8") else 2
+    per_token = architecture.kv_bytes_per_token(dtype_bytes) / devices
+    if per_token <= 0:
+        return None
+    explicit = number(engine.get("kv_cache_memory_bytes"))
+    utilization = number(engine.get("gpu_memory_utilization"))
+    if explicit:
+        source, kv_bytes = "kv_cache_memory_bytes", float(explicit)
+    elif utilization:
+        memory = suggestion.memory_gb
+        overhead = sum(
+            float(memory.get(key, 0.0) or 0.0)
+            for key in ("weights", "draft_weights", "cuda_graphs_estimate", "workspace_estimate")
+        )
+        source, kv_bytes = "gpu_memory_utilization", max(0.0, utilization * hardware.memory_gb - overhead) * GIB
+    else:
+        return None
+    max_model_len = integer(engine.get("max_model_len"))
+    result: dict[str, JsonValue] = {
+        "source": source,
+        "kv_cache_gb": round(kv_bytes / GIB, 2),
+        "tokens": int(kv_bytes // per_token),
+    }
+    if max_model_len:
+        window = architecture.windowed_kv_bytes_per_sequence(max_model_len, dtype_bytes) / devices
+        result["max_model_len"] = max_model_len
+        result["sequences_at_max_model_len"] = int(kv_bytes // (window + max_model_len * per_token))
+    if explicit and utilization:
+        result["note"] = "kv_cache_memory_bytes is set, so vLLM ignores gpu_memory_utilization for the KV cache"
+    return result
 
 
 # The rules already fail these outright; the calculator does not repeat them.
@@ -459,6 +506,29 @@ def calculator_findings(role: str, recommendation: Mapping[str, Any]) -> tuple[C
                     "Keep the step if the batch size matters more than step time; otherwise use the one-wave option.",
                 )
             )
+    capacity = recommendation.get("current_kv_capacity")
+    if isinstance(capacity, Mapping) and isinstance(capacity.get("tokens"), int):
+        sequences = capacity.get("sequences_at_max_model_len")
+        fit = (
+            f", about {sequences} sequences at max_model_len {capacity.get('max_model_len')} against "
+            f"{int(concurrency)} the step runs at once"
+            if isinstance(sequences, int)
+            else ""
+        )
+        override = f"; {capacity['note']}" if isinstance(capacity.get("note"), str) else ""
+        issues.append(
+            ConfigurationIssue(
+                "VLLM_KV_BYTES_OVERRIDES_UTILIZATION" if override else "CALCULATOR_KV_CAPACITY",
+                "info",
+                "static",
+                role,
+                f"{role}.engine.{capacity.get('source')}",
+                f"the recorded {capacity.get('source')} gives about {capacity.get('kv_cache_gb')} GiB of KV cache, "
+                f"{capacity['tokens']:,} tokens{fit}{override}",
+                "Estimate from the checkpoint architecture and the calculator's memory model; the engine's startup "
+                "log reports the exact KV token count.",
+            )
+        )
     return tuple(issues)
 
 

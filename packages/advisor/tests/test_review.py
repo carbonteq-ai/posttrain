@@ -34,7 +34,8 @@ def _snapshot(snap, engine, **settings):  # noqa: ANN001, ANN003, ANN202
 
 def test_rules_need_no_model_config(snap) -> None:
     result = review(_snapshot(snap, {**snap.TUNED, "enforce_eager": True, "request_mode": "async"}))
-    assert [issue.code for issue in result.findings] == ["VLLM_EAGER_DISABLES_CUDA_GRAPHS"]
+    # The fixture binding records vLLM 0.29.1.dev3; jobs now run the packaged fork.
+    assert [issue.code for issue in result.findings] == ["VLLM_EAGER_DISABLES_CUDA_GRAPHS", "VLLM_BACKEND_LABEL_STALE"]
     assert result.recommendations == {}
 
 
@@ -89,3 +90,27 @@ def test_missing_inputs_make_the_recommendation_unavailable_not_an_error(snap) -
 
     result = review(_snapshot(snap, dict(snap.TUNED)), offline)
     assert result.recommendations["rollout_inference"] == {"unavailable": "OSError: offline"}
+
+
+def test_calculator_reports_the_recorded_kv_capacity(snap) -> None:
+    per_token = LFM.kv_bytes_per_token()
+    engine = {
+        **snap.TUNED,
+        "max_num_seqs": 40,
+        "max_model_len": 8_192,
+        "gpu_memory_utilization": 0.5,
+        "kv_cache_memory_bytes": 4 * 1024**3,
+    }
+    result = review(_snapshot(snap, engine), _load)
+    capacity: Any = result.recommendations["rollout_inference"]["current_kv_capacity"]
+    assert capacity["source"] == "kv_cache_memory_bytes"
+    assert capacity["tokens"] == 4 * 1024**3 // per_token
+    assert capacity["sequences_at_max_model_len"] == 4 * 1024**3 // (8_192 * per_token)
+    (issue,) = [issue for issue in result.findings if issue.code == "VLLM_KV_BYTES_OVERRIDES_UTILIZATION"]
+    assert issue.severity == "info" and f"{capacity['tokens']:,} tokens" in issue.message
+    # Without the byte budget the estimate follows gpu_memory_utilization.
+    del engine["kv_cache_memory_bytes"]
+    result = review(_snapshot(snap, engine), _load)
+    capacity = result.recommendations["rollout_inference"]["current_kv_capacity"]
+    assert capacity["source"] == "gpu_memory_utilization" and capacity["tokens"] > 0
+    assert any(issue.code == "CALCULATOR_KV_CAPACITY" for issue in result.findings)

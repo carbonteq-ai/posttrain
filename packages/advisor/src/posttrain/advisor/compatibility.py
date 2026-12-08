@@ -50,6 +50,12 @@ _CONTINUATION_FIX = (0, 29, 1, 3)
 # holds with prefix caching, multi-turn reuse and DFlash, and SM120_FA4 is
 # batch-invariant. FlashAttention 2 under full CUDA graphs is not.
 _V035_FORK = (0, 35, 0, 0)
+# The vLLM every Posttrain job image of this framework release installs
+# (`[tool.posttrain.vllm]` in packages/serve/pyproject.toml; a test keeps them equal).
+# A binding's `backend` label records what its runs used; jobs packed today run this.
+# None evaluates labels as recorded, for analysing historical selections.
+RUNTIME_VLLM_VERSION: tuple[int, ...] | None = (0, 35, 0, 10_001)
+RUNTIME_VLLM_LABEL = "vllm@0.35.0.post1"
 _HYBRID_FAMILIES = frozenset({"lfm2.5", "qwen3.5", "gemma4"})
 # Families with Gated-DeltaNet linear-attention layers: vLLM's chunked kernel
 # rejects float32 inputs ("ChunkGatedDeltaRuleFunction does not support float32").
@@ -60,6 +66,24 @@ _ONLINE_RL = frozenset({"train.grpo", "train.sampo", "train.gdpo", "train.capo"}
 _INVARIANCE_UNSUPPORTED = frozenset({"olmo-hybrid", "bailing"})
 _PINNED_DSPARK_BACKEND = "vllm@62f6de733d7ae63b759329993bc209e67afdf431"
 _PARITY_LIMIT = 0.05
+# TRL 1.20 options that Posttrain still accepts but that no longer change training.
+_TRL_NO_OP_OPTIONS: Mapping[str, str] = {
+    "logits_chunk_size": "TRL 1.20 computes completion log-probs with its fused LM-head kernel and ignores the chunk size",
+}
+# veRL rollout keys the rollout inference binding (or Posttrain's worker) already selects.
+_VERL_ROLLOUT_KEYS = frozenset(
+    {
+        "gpu_memory_utilization",
+        "max_model_len",
+        "max_num_batched_tokens",
+        "max_num_seqs",
+        "free_cache_engine",
+        "enable_sleep_mode",
+        "enforce_eager",
+        "enable_prefix_caching",
+        "dtype",
+    }
+)
 # Qualified draft models by served base checkpoint: (method, draft repo, evidence).
 QUALIFIED_DRAFTERS: Mapping[str, tuple[tuple[str, str, str], ...]] = {
     "google/gemma-4-12B-it": (
@@ -107,15 +131,30 @@ def _issue(
 
 
 def backend_version(backend: object) -> tuple[int, ...] | None:
-    """``vllm@0.29.1.dev3`` -> (0, 29, 1, 3); release versions sort after their dev builds."""
+    """``vllm@0.29.1.dev3`` -> (0, 29, 1, 3); releases sort after their dev builds, post releases after both.
+
+    ``vllm@0.35.0`` -> (0, 35, 0, 10_000) and ``vllm@0.35.0.post1`` -> (0, 35, 0, 10_001).
+    """
 
     if not isinstance(backend, str) or "@" not in backend:
         return None
-    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:\.dev(\d+))?(?:\+.*)?", backend.split("@", 1)[1].strip())
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:\.dev(\d+)|\.post(\d+))?(?:\+.*)?", backend.split("@", 1)[1].strip())
     if match is None:
         return None
-    major, minor, patch, dev = match.groups()
-    return (int(major), int(minor), int(patch), int(dev) if dev is not None else 10_000)
+    major, minor, patch, dev, post = match.groups()
+    order = int(dev) if dev is not None else 10_000 + (int(post) if post is not None else 0)
+    return (int(major), int(minor), int(patch), order)
+
+
+def effective_backend_version(backend: object) -> tuple[int, ...] | None:
+    """The vLLM version a job packed now runs: the label, unless the packaged runtime is newer or it is unparseable."""
+
+    recorded = backend_version(backend)
+    if RUNTIME_VLLM_VERSION is None:
+        return recorded
+    if recorded is None or recorded < RUNTIME_VLLM_VERSION:
+        return RUNTIME_VLLM_VERSION
+    return recorded
 
 
 def _speculative(engine: Mapping[str, Any]) -> Mapping[str, Any] | None:
@@ -147,7 +186,20 @@ def _binding_findings(snapshot: Snapshot, seat: Seat) -> Iterator[ConfigurationI
     accelerator = hardware.get("accelerator_model")
     architecture = hardware.get("gpu_architecture")
     backend = seat.resolved.get("backend")
-    version = backend_version(backend)
+    version = effective_backend_version(backend)
+    recorded_version = backend_version(backend)
+    if RUNTIME_VLLM_VERSION is not None and (recorded_version is None or recorded_version < RUNTIME_VLLM_VERSION):
+        yield ConfigurationIssue(
+            "VLLM_BACKEND_LABEL_STALE",
+            "info",
+            "static",
+            role,
+            f"{role}.backend",
+            f"the binding records {backend}, but jobs packed with this framework release run {RUNTIME_VLLM_LABEL}; "
+            f"version-dependent checks use {RUNTIME_VLLM_LABEL}",
+            "Select or add a binding revision recorded on the current vLLM when its runs should be reproducible "
+            "from the label alone.",
+        )
     speculative = _speculative(engine)
     method = speculative.get("method") if speculative is not None else None
     kv_cache_dtype = engine.get("kv_cache_dtype")
@@ -610,6 +662,19 @@ def _training_findings(snapshot: Snapshot) -> Iterator[ConfigurationIssue]:
                 "measured 0.006-0.014 and a broken actor measured 0.253",
                 f"Keep the limit at {_PARITY_LIMIT:g} unless a measured mismatch is understood.",
             )
+    if backend == "trl":
+        for name, reason in _TRL_NO_OP_OPTIONS.items():
+            if name in options:
+                yield _issue(
+                    training,
+                    "TRL_OPTION_NO_OP",
+                    "warning",
+                    f"{training.role}.backend_options.{name}",
+                    f"{name}={options[name]!r} has no effect: {reason}",
+                    f"Remove {name} from the training binding.",
+                )
+    if backend == "verl":
+        yield from _verl_override_findings(training, items(options.get("hydra_overrides")))
     if backend == "verl" and rollout is not None:
         if "enforce_eager" not in engine:
             yield issue(
@@ -639,4 +704,43 @@ def _training_findings(snapshot: Snapshot) -> Iterator[ConfigurationIssue]:
             )
 
 
-__all__ = ["QUALIFIED_DRAFTERS", "backend_version", "compatibility_findings"]
+def _verl_override_findings(
+    training: Seat, overrides: tuple[object, ...] | list[object]
+) -> Iterator[ConfigurationIssue]:
+    """Raw veRL Hydra overrides that replace what a binding or Posttrain selects."""
+
+    for raw in overrides:
+        if not isinstance(raw, str) or "=" not in raw:
+            continue
+        key, value = raw.lstrip("+~").split("=", 1)
+        path = f"{training.role}.backend_options.hydra_overrides"
+        if key.startswith("actor_rollout_ref.rollout.") and key.rsplit(".", 1)[-1] in _VERL_ROLLOUT_KEYS:
+            yield _issue(
+                training,
+                "VERL_HYDRA_OVERRIDE_SHADOWS_SELECTION",
+                "warning",
+                path,
+                f"{raw} replaces the rollout inference binding's {key.rsplit('.', 1)[-1]}: raw overrides are applied "
+                "after Posttrain translates the binding, so the binding no longer describes the engine that runs",
+                "Set the value on the rollout inference binding instead of a Hydra override.",
+            )
+        elif key == "actor_rollout_ref.model.use_fused_kernels" and value.strip().lower() == "true":
+            yield _issue(
+                training,
+                "VERL_HYDRA_OVERRIDE_SHADOWS_SELECTION",
+                "warning",
+                path,
+                f"{raw} turns fused kernels back on; Posttrain pins the unfused scoring path its precision profiles "
+                "qualify (veRL 0.10 made fused kernels its default)",
+                "Drop the override unless the fused path was qualified for this job.",
+            )
+
+
+__all__ = [
+    "QUALIFIED_DRAFTERS",
+    "RUNTIME_VLLM_LABEL",
+    "RUNTIME_VLLM_VERSION",
+    "backend_version",
+    "compatibility_findings",
+    "effective_backend_version",
+]
