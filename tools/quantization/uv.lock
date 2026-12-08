@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = "==3.13.*"
 resolution-markers = [
     "sys_platform == 'win32'",
@@ -192,8 +192,8 @@ wheels = [
 
 [[package]]
 name = "carbonteq-trackio"
-version = "0.31.5.post14.dev35"
-source = { url = "https://pypi.lan/carbonteq/dev/+f/553/42622ccd256f6/carbonteq_trackio-0.31.5.post14.dev35-py3-none-any.whl" }
+version = "0.31.5.post14.dev36"
+source = { url = "https://pypi.lan/carbonteq/dev/+f/381/305b13ec19ed9/carbonteq_trackio-0.31.5.post14.dev36-py3-none-any.whl" }
 dependencies = [
     { name = "boto3" },
     { name = "brotli" },
@@ -210,7 +210,7 @@ dependencies = [
     { name = "uvicorn", extra = ["standard"] },
 ]
 wheels = [
-    { url = "https://pypi.lan/carbonteq/dev/+f/553/42622ccd256f6/carbonteq_trackio-0.31.5.post14.dev35-py3-none-any.whl", hash = "sha256:55342622ccd256f6d5a64bb500d568ddbb5b4c14ba060e4457c255237d1e426e" },
+    { url = "https://pypi.lan/carbonteq/dev/+f/381/305b13ec19ed9/carbonteq_trackio-0.31.5.post14.dev36-py3-none-any.whl", hash = "sha256:381305b13ec19ed93364df3a0ffeb0471d2b8b26e624acee35c8a021246bde6c" },
 ]
 
 [package.metadata]
@@ -218,12 +218,12 @@ requires-dist = [
     { name = "boto3", specifier = ">=1.35.0,<2.0.0" },
     { name = "brotli", specifier = ">=1.0.0,<2.0.0" },
     { name = "gradio-client", specifier = ">=2.0.0,<3.0.0" },
-    { name = "huggingface-hub", specifier = ">=1.10.0,<2" },
+    { name = "huggingface-hub", specifier = ">=1.10.0,<3" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.0.0,<2.0.0" },
     { name = "numpy", specifier = "<3.0.0" },
     { name = "nvidia-ml-py", marker = "extra == 'gpu'", specifier = ">=12.0.0" },
     { name = "orjson", specifier = ">=3.0,<4.0.0" },
-    { name = "pillow", specifier = "<13.0.0" },
+    { name = "pillow", specifier = "<14.0.0" },
     { name = "playwright", marker = "extra == 'dev'", specifier = "==1.60.0" },
     { name = "psutil", marker = "extra == 'apple-gpu'", specifier = ">=5.9.0" },
     { name = "psutil", marker = "extra == 'cpu'", specifier = ">=5.9.0" },
@@ -246,15 +246,15 @@ provides-extras = ["apple-gpu", "cpu", "dev", "gpu", "mcp", "spaces", "tensorboa
 
 [[package]]
 name = "causal-conv1d"
-version = "1.7.0+cu130torch2.13"
-source = { url = "https://pypi.lan/carbonteq/dev/+f/b69/f39142ac88cac/causal_conv1d-1.7.0+cu130torch2.13-cp313-cp313-linux_x86_64.whl" }
+version = "1.7.0+cu130torch2.14"
+source = { url = "https://pypi.lan/carbonteq/dev/+f/d88/7d4a450147d3c/causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl" }
 dependencies = [
     { name = "ninja" },
     { name = "packaging" },
     { name = "torch" },
 ]
 wheels = [
-    { url = "https://pypi.lan/carbonteq/dev/+f/b69/f39142ac88cac/causal_conv1d-1.7.0+cu130torch2.13-cp313-cp313-linux_x86_64.whl", hash = "sha256:b69f39142ac88cac91cba5f954cb616c50bc49933cd84f349319420470a4947a" },
+    { url = "https://pypi.lan/carbonteq/dev/+f/d88/7d4a450147d3c/causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl", hash = "sha256:d887d4a450147d3c46540006d28840d970631c924683df4222fb40c25e2d5beb" },
 ]
 
 [package.metadata]
@@ -887,14 +887,14 @@ wheels = [
 
 [[package]]
 name = "nvidia-cudnn-cu13"
-version = "9.20.0.48"
+version = "9.24.0.43"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "nvidia-cublas" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/56/c5/83384d846b2fd17c44bd499b36c75a45ed4f095fbbb2252294e89cea5c5c/nvidia_cudnn_cu13-9.20.0.48-py3-none-manylinux_2_27_aarch64.whl", hash = "sha256:e31454ae00094b0c55319d9d15b6fa2fc50a9e1c0f5c8c80fb75258234e731e1", size = 444574296, upload-time = "2026-03-09T19:28:27.751Z" },
-    { url = "https://files.pythonhosted.org/packages/6e/5e/edb9c0ae051602c3ccaffe424256463636d639e27d7f302dde9975ef9e7a/nvidia_cudnn_cu13-9.20.0.48-py3-none-manylinux_2_27_x86_64.whl", hash = "sha256:0c45dd8eeb50b603f07995b1b300c62ffe6a1980482b82b3bcf94a4ca9d49304", size = 366173588, upload-time = "2026-03-09T19:29:34.474Z" },
+    { url = "https://files.pythonhosted.org/packages/ca/30/7c257e3d5cb4fecb147b93895c66e29c93f8e76d74b45bb418ff0587c4ec/nvidia_cudnn_cu13-9.24.0.43-py3-none-manylinux_2_27_aarch64.whl", hash = "sha256:a6812a554a1ff0413e9c52b84c26c050380649ab9615f9c16bded368ce9f421f", size = 650976863, upload-time = "2026-07-02T16:23:39.248Z" },
+    { url = "https://files.pythonhosted.org/packages/5c/ba/791cffd048fe5b044e620df55267e3e95c0e6e07d50b41e377c03dfc910f/nvidia_cudnn_cu13-9.24.0.43-py3-none-manylinux_2_27_x86_64.whl", hash = "sha256:71f181cd810e90f9b6023b01186fe82d13d65f0ec098581ee201d39fad769e4b", size = 553099438, upload-time = "2026-07-02T16:27:42.58Z" },
 ]
 
 [[package]]
@@ -973,11 +973,11 @@ wheels = [
 
 [[package]]
 name = "nvidia-nccl-cu13"
-version = "2.29.7"
+version = "2.30.7"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/72/0d/daf50d44177ee0cbc7ff0a0c91eb5ff676c82be42f9a970bc7597f440c3a/nvidia_nccl_cu13-2.29.7-py3-none-manylinux_2_18_aarch64.whl", hash = "sha256:674a12383e3c38a1bcccae7d4f3633b37852230b6047883cb2f4c2d1b36d9bf5", size = 206014712, upload-time = "2026-03-03T05:34:20.843Z" },
-    { url = "https://files.pythonhosted.org/packages/67/f4/58e4e91b6919367c7aafb8e36fce9aad1a3047e536bf7e2fd560927d3a4c/nvidia_nccl_cu13-2.29.7-py3-none-manylinux_2_18_x86_64.whl", hash = "sha256:edd81538446786ec3b73972543e53bb43bcaf0bfc8ef76cb679fcc390ffe136d", size = 205976000, upload-time = "2026-03-03T05:36:24.472Z" },
+    { url = "https://files.pythonhosted.org/packages/d1/21/a73174c6157101bdf1ffc22b517f76ff0082613989dd9bc8f43e8034caac/nvidia_nccl_cu13-2.30.7-py3-none-manylinux_2_18_aarch64.whl", hash = "sha256:ca786ffa5a647c75d4d1f5cc72a6c4f537947e2ba8823d7c8aaf768e7a7b9f77", size = 215983881, upload-time = "2026-06-09T03:23:15.633Z" },
+    { url = "https://files.pythonhosted.org/packages/3f/34/c500f90c7ae641b8e0f98965b36b8a7ac79cc8b296e8d251fe3eb592ee54/nvidia_nccl_cu13-2.30.7-py3-none-manylinux_2_18_x86_64.whl", hash = "sha256:cefa7fdb9710efd0f39c5f1be1d61ff6fc9a996c451265bd7fbdcf9455ed4b50", size = 215965170, upload-time = "2026-06-09T03:23:39.73Z" },
 ]
 
 [[package]]
@@ -1101,14 +1101,14 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "carbonteq-trackio", url = "https://pypi.lan/carbonteq/dev/+f/553/42622ccd256f6/carbonteq_trackio-0.31.5.post14.dev35-py3-none-any.whl" },
-    { name = "causal-conv1d", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'", url = "https://pypi.lan/carbonteq/dev/+f/b69/f39142ac88cac/causal_conv1d-1.7.0+cu130torch2.13-cp313-cp313-linux_x86_64.whl" },
+    { name = "carbonteq-trackio", url = "https://pypi.lan/carbonteq/dev/+f/381/305b13ec19ed9/carbonteq_trackio-0.31.5.post14.dev36-py3-none-any.whl" },
+    { name = "causal-conv1d", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'", url = "https://pypi.lan/carbonteq/dev/+f/d88/7d4a450147d3c/causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl" },
     { name = "datasets", specifier = ">=4.8.4,<5" },
     { name = "fla-core", specifier = ">=0.5.2,<0.6" },
     { name = "llmcompressor", git = "https://github.com/vllm-project/llm-compressor.git?rev=655b83d1240c37920a603b747bbfb6c218f66383" },
     { name = "pydantic", specifier = "==2.13.4" },
     { name = "pyyaml", specifier = "==6.0.3" },
-    { name = "torch", url = "https://download-r2.pytorch.org/whl/cu130/torch-2.13.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl" },
+    { name = "torch", url = "https://download-r2.pytorch.org/whl/cu130/torch-2.14.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl" },
     { name = "transformers", specifier = ">=5.9,<5.15" },
 ]
 
@@ -1515,8 +1515,8 @@ wheels = [
 
 [[package]]
 name = "torch"
-version = "2.13.0+cu130"
-source = { url = "https://download-r2.pytorch.org/whl/cu130/torch-2.13.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl" }
+version = "2.14.0+cu130"
+source = { url = "https://download-r2.pytorch.org/whl/cu130/torch-2.14.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl" }
 dependencies = [
     { name = "cuda-bindings", marker = "sys_platform == 'linux'" },
     { name = "cuda-toolkit", extra = ["cublas", "cudart", "cufft", "cufile", "cupti", "curand", "cusolver", "cusparse", "nvjitlink", "nvrtc", "nvtx"], marker = "sys_platform == 'linux'" },
@@ -1534,7 +1534,7 @@ dependencies = [
     { name = "typing-extensions" },
 ]
 wheels = [
-    { url = "https://download-r2.pytorch.org/whl/cu130/torch-2.13.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:95bdbad2f0786bd448932e4b72a6404aa22290db6ec954e24edfa6d33c833c8f" },
+    { url = "https://download-r2.pytorch.org/whl/cu130/torch-2.14.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:745010695e0458d6f28accb697b5371b6fd245aa8696530165f972cd126bbd8d" },
 ]
 
 [package.metadata]
@@ -1545,16 +1545,16 @@ requires-dist = [
     { name = "fsspec", specifier = ">=0.8.5" },
     { name = "jinja2" },
     { name = "networkx", specifier = ">=2.5.1" },
-    { name = "nvidia-cudnn-cu13", marker = "sys_platform == 'linux'", specifier = "==9.20.0.48" },
+    { name = "nvidia-cudnn-cu13", marker = "sys_platform == 'linux'", specifier = "==9.24.0.43" },
     { name = "nvidia-cusparselt-cu13", marker = "sys_platform == 'linux'", specifier = "==0.8.1" },
-    { name = "nvidia-nccl-cu13", marker = "sys_platform == 'linux'", specifier = "==2.29.7" },
+    { name = "nvidia-nccl-cu13", marker = "sys_platform == 'linux'", specifier = "==2.30.7" },
     { name = "nvidia-nvshmem-cu13", marker = "sys_platform == 'linux'", specifier = "==3.4.5" },
     { name = "opt-einsum", marker = "extra == 'opt-einsum'", specifier = ">=3.3" },
     { name = "optree", marker = "extra == 'optree'", specifier = ">=0.13.0" },
     { name = "pyyaml", marker = "extra == 'pyyaml'" },
     { name = "setuptools", specifier = ">=77.0.3" },
     { name = "sympy", specifier = ">=1.13.3" },
-    { name = "triton", marker = "python_full_version < '3.15' and sys_platform == 'linux'", specifier = "==3.7.1" },
+    { name = "triton", marker = "python_full_version < '3.15' and sys_platform == 'linux'", specifier = "~=3.8.0" },
     { name = "typing-extensions", specifier = ">=4.10.0" },
 ]
 provides-extras = ["optree", "opt-einsum", "pyyaml"]
@@ -1593,11 +1593,11 @@ wheels = [
 
 [[package]]
 name = "triton"
-version = "3.7.1"
+version = "3.8.0"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/00/42/c5089d4d9327fcd1e862c599cc2927f39418f84dd11a84cb2ccff9d4787a/triton-3.7.1-cp313-cp313-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:cdbfc09d9ec58bc5e68321525653220de7515c199e7a8097a97c85e62b52cd0a", size = 184694629, upload-time = "2026-06-17T20:03:53.444Z" },
-    { url = "https://files.pythonhosted.org/packages/07/42/2c3ac59253ae8892b6f307875263dd23dc875cdf732d3aea40d6d41fb7cb/triton-3.7.1-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:58c0e131da05134a2a4788ccbcc0c1105cf0f54c8e98f19e34cd465396dc15eb", size = 197729241, upload-time = "2026-06-17T19:53:27.801Z" },
+    { url = "https://files.pythonhosted.org/packages/87/4d/4c564374bcdadb166fccbf3e45aee0d4a473f88d341761bd2fefe3b8e8c1/triton-3.8.0-cp313-cp313-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:b7004666652f500ed854a86988e4b3d69d247188b5d2092b5df1e44f4a954099", size = 226476793, upload-time = "2026-08-28T16:08:30.956Z" },
+    { url = "https://files.pythonhosted.org/packages/b0/b6/3394d5548404c1cabd1dadadd28d0b3f9478db1dff8180da53bb3f0a1e19/triton-3.8.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:1f0497218e26b7d79773ad9c2a3fa3b539ee69f587a13fac2e552b1d322a8015", size = 247975122, upload-time = "2026-08-28T15:56:04.112Z" },
 ]
 
 [[package]]

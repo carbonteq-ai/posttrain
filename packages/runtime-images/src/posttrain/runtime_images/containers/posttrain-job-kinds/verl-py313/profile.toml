@@ -25,8 +25,8 @@ fork_revision = "8e513f3bf3bfccb4c413846b5eb184e0b42ea9d8"
 release_tag = "carbonteq-v0.9.0.post9"
 release_wheel_sha256 = "13930e0f7699fd043beeb2ab2c0b4814499fa195611b4d08f93a798a5fd89c40"
 release_sdist_sha256 = "726f02c69bbbc6ad8e182cd599ff81a3df946ab02f9510a9a3a7da4abe730587"
-dependency_lock_sha256 = "2d092c4bcb80eabbc65bfd1d3ac3a80f39b1c4efd83d4d5dbd680349f485403c"
-backend_constraints_sha256 = "a03387a6ccf8144e435253bcd88960e8febe62d99504a4130daa6c796b7068a5"
+dependency_lock_sha256 = "d63acf0e8bc51124ac2d8b6c8cac7f86cd7838fbd0435acec354808a171533e1"
+backend_constraints_sha256 = "d251e81f296df8b66936c76c2a7ae66b1ac5f6c75b34106ba41ad9fb43c0068a"
 [dependencies]
 torch = "2.13.0+cu130"
 transformers = "5.14.1"
@@ -39,7 +39,7 @@ vllm_binary_base = "0.29.1rc1.dev366+g44dd18fe0-cp38-abi3-manylinux_2_28_x86_64"
 vllm_binary_wheel_sha256 = "2b8f85d32b952cb05743c2edb02c4ae5be59921445b97069a609f186fdf6c5f0"
 ray = "2.56.1"
 tensordict = "0.10.0"
-verifiers_revision = "a534e62c08efa00fde1b75ef2c19461f7b0bfc0a"
+verifiers_revision = "b735637e3b32ab4d6ca0c3b8a4f6729682ce4ce7"
 
 [worker_projection]
 # Namespace-package source projections, not a second installation of the

@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1.7
 
 ARG POSTTRAIN_BASE_IMAGE
-ARG VLLM_BINARY_WHEEL_URL="https://wheels.vllm.ai/44dd18fe0bb0f13157f97a5aa029b6604468fca6/vllm-0.29.1rc1.dev366%2Bg44dd18fe0-cp38-abi3-manylinux_2_28_x86_64.whl"
-ARG VLLM_BINARY_WHEEL_SHA256="2b8f85d32b952cb05743c2edb02c4ae5be59921445b97069a609f186fdf6c5f0"
-ARG VLLM_RUNTIME_VERSION="0.29.1.dev4"
+ARG VLLM_BINARY_WHEEL_URL="https://wheels.vllm.ai/4cc0dd4cb95e7cbe783e2532778520cfda95b914/vllm-0.35.0-cp38-abi3-manylinux_2_28_x86_64.whl"
+ARG VLLM_BINARY_WHEEL_SHA256="c1d271311e83a8272ef2b596f28f1145599dde26acdcc38046bb306fc762475b"
+ARG VLLM_RUNTIME_VERSION="0.35.0.post1+precompiled"
 
 FROM ${POSTTRAIN_BASE_IMAGE} AS kind-common
 COPY containers/posttrain-job-kinds/locks/build-tools.lock.txt /opt/posttrain/locks/build-tools.lock.txt

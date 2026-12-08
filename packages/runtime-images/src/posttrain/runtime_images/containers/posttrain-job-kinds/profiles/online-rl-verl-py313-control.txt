@@ -1,4 +1,4 @@
 # Control-only packages for the veRL capsule kind.
 # Worker training deps stay in /opt/posttrain-verl; control still needs
 # Verifiers to preflight environment bindings before backend launch.
-verifiers @ git+https://github.com/carbonteq-ai/verifiers.git@a534e62c08efa00fde1b75ef2c19461f7b0bfc0a
+verifiers @ git+https://github.com/carbonteq-ai/verifiers.git@b735637e3b32ab4d6ca0c3b8a4f6729682ce4ce7

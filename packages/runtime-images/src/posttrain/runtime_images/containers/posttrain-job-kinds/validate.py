@@ -132,7 +132,7 @@ def _validate_boundaries() -> None:
     base_lock = (KINDS / "locks" / "base.lock.txt").read_text()
     _require("base.lock.txt" in base_dockerfile, "universal base must install its isolated dependency closure")
     _require(
-        "torch-2.13.0%2Bcu130" in base_lock,
+        "torch-2.14.0%2Bcu130" in base_lock,
         "universal base must install locked CUDA PyTorch",
     )
     for backend in ("trl", "vllm", "verifiers", "llmcompressor"):
@@ -159,7 +159,7 @@ def _validate_boundaries() -> None:
     _require(
         "VLLM_USE_PRECOMPILED=1" in vllm_dockerfile
         and 'VLLM_PRECOMPILED_WHEEL_LOCATION="${wheel}"' in vllm_dockerfile
-        and "2b8f85d32b952cb05743c2edb02c4ae5be59921445b97069a609f186fdf6c5f0" in vllm_dockerfile,
+        and "c1d271311e83a8272ef2b596f28f1145599dde26acdcc38046bb306fc762475b" in vllm_dockerfile,
         "the shared vLLM stage must verify and overlay the retained binary wheel",
     )
     _require(
