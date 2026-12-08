@@ -5,6 +5,7 @@ from .api import (
     DPOBackend,
     GRPOBackend,
     SAMPOBackend,
+    SelfDistillationBackend,
     SFTBackend,
     TrainingContext,
     capo,
@@ -13,6 +14,7 @@ from .api import (
     gdpo,
     grpo,
     sampo,
+    self_distill,
     sft,
 )
 from .backend_support import verl_grpo_settings_problem, verl_training_loop_problem
@@ -90,6 +92,7 @@ from .profiles import (
     GRPOSettings,
     OnPolicyDistillationSettings,
     SAMPOSettings,
+    SelfDistillationSettings,
     SFTSettings,
     SFTValidationSettings,
     TrainingLoop,
@@ -105,6 +108,7 @@ from .requests import (
     GRPORequest,
     OnPolicyDistillationRequest,
     SAMPORequest,
+    SelfDistillationRequest,
     SFTRequest,
 )
 from .results import TeacherScoringSummary, TrainingResult, TrainingSummary
@@ -113,6 +117,15 @@ from .reward_evidence import InvalidRewardEvidence, ProcessCredit, RewardEvidenc
 from .reward_projection import RewardComponentProjection, RewardProjection
 from .rollout_execution import oversampled_round_capacity_error
 from .sampo_advantages import SAMPOAdvantages, compute_sampo_advantages
+from .self_distillation import (
+    ExactTokenChain,
+    SelfDistillationEpisode,
+    TeacherContextProvider,
+    TeacherView,
+    no_teacher_context,
+    outcome_teacher_context,
+    resolve_teacher_context_provider,
+)
 from .transform import (
     TransformContext,
     TransformRequest,
@@ -126,11 +139,24 @@ from .verifiers_requests import (
     build_verifiers_distillation_request,
     build_verifiers_grpo_request,
     build_verifiers_sampo_request,
+    build_verifiers_self_distillation_request,
     build_verifiers_structured_request,
     validate_verifiers_policy_sampling,
 )
 
 __all__ = [
+    "ExactTokenChain",
+    "SelfDistillationBackend",
+    "SelfDistillationEpisode",
+    "SelfDistillationRequest",
+    "SelfDistillationSettings",
+    "TeacherContextProvider",
+    "TeacherView",
+    "build_verifiers_self_distillation_request",
+    "no_teacher_context",
+    "outcome_teacher_context",
+    "resolve_teacher_context_provider",
+    "self_distill",
     "ActionSelection",
     "PolicyExecutionBudget",
     "PolicyUpdateSchedule",

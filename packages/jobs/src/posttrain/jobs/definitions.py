@@ -63,6 +63,8 @@ from posttrain.train import (
     RewardProjection,
     SAMPORequest,
     SAMPOSettings,
+    SelfDistillationRequest,
+    SelfDistillationSettings,
     SFTRequest,
     SFTSettings,
     TrainingBinding,
@@ -72,6 +74,7 @@ from posttrain.train import (
     build_verifiers_distillation_request,
     build_verifiers_grpo_request,
     build_verifiers_sampo_request,
+    build_verifiers_self_distillation_request,
     build_verifiers_structured_request,
     capo,
     distill,
@@ -82,6 +85,7 @@ from posttrain.train import (
     oversampled_round_capacity_error,
     run_llm_compressor,
     sampo,
+    self_distill,
     sft,
     transform,
     validate_verifiers_policy_sampling,
@@ -443,6 +447,48 @@ def sampo_definition(
         "Train a multi-turn tool policy with sequence clipping and hierarchical episode/turn advantages.",
         required_artifact_roles=("model", "summary"),
         static_validator=_validate_online_rl_batch_seats,
+    )
+
+
+def self_distillation_definition(
+    operation: Callable[[RunContext, SelfDistillationRequest], object] = self_distill,
+    *,
+    tasks: Mapping[int, Any] | None = None,
+    definition_id: str = "train/trl-self-distill@1",
+) -> JobDefinition:
+    """Round-based multi-turn self-distillation (SDPO): the policy's EMA or start adapter is the teacher."""
+
+    def run(context: RunContext, seats: ResolvedSeats) -> object:
+        policy, inference = _materialize_selected_model(
+            context,
+            _seat(seats, "model", ModelVariant),
+            _seat(seats, "rollout_inference", InferenceBinding),
+        )
+        request = build_verifiers_self_distillation_request(
+            policy=policy,
+            environment=_seat(seats, "environment", EnvironmentBinding),
+            settings=_seat(seats, "settings", SelfDistillationSettings),
+            training=_seat(seats, "training", TrainingBinding),
+            inference=inference,
+            trace_path=context.workspace / "training" / "self_distill" / "verifiers-traces.jsonl",
+            run_id=context.run_id,
+            tasks=tasks,
+        )
+        return operation(context, replace(request, resume_from=_recovery_checkpoint(context)))
+
+    return JobDefinition(
+        definition_id,
+        "train.self_distill",
+        {
+            "model": ModelVariant,
+            "environment": EnvironmentBinding,
+            "settings": SelfDistillationSettings,
+            "training": TrainingBinding,
+            "rollout_inference": InferenceBinding,
+        },
+        run,
+        "Distil the policy toward its own privileged-context teacher adapter over fresh multi-turn rounds.",
+        required_artifact_roles=("model", "summary"),
     )
 
 
@@ -892,6 +938,7 @@ def standard_definitions() -> dict[str, JobDefinition]:
         structured_rl_definition("gdpo"),
         structured_rl_definition("capo"),
         distillation_definition(),
+        self_distillation_definition(),
         serve_benchmark_definition(),
         serve_smoke_definition(),
         serve_generation_smoke_definition(),
@@ -1183,6 +1230,7 @@ __all__ = [
     "general_evaluation_definition",
     "grpo_definition",
     "sampo_definition",
+    "self_distillation_definition",
     "structured_rl_definition",
     "managed_evaluation_definition",
     "managed_general_evaluation_definition",

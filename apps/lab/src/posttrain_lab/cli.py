@@ -37,6 +37,7 @@ from posttrain.train import (
     GRPOSettings,
     LoRAUpdate,
     QuantizationPlan,
+    SelfDistillationSettings,
     TrainingBinding,
     TrainingResult,
     TrainingRuntime,
@@ -96,6 +97,7 @@ from .work_packages import (
     managed_evaluation_definition,
     model_transform_definition,
     run_work_package,
+    self_distillation_definition,
     serve_benchmark_definition,
     serve_smoke_definition,
     sft_definition,
@@ -126,6 +128,7 @@ def _parser() -> argparse.ArgumentParser:
             "gsm8k-qwen-0.8b-grpo-mtp-smoke",
             "automationbench-zapier-qwen-0.8b-grpo-mtp-smoke",
             "gsm8k-qwen-distill-smoke",
+            "gsm8k-qwen-self-distill-smoke",
             "gsm8k-qwen-peft-eval",
             "qwen-awq-transform",
             "qwen-awq-eval",
@@ -796,6 +799,34 @@ def main(arguments: list[str] | None = None) -> None:
                 "teacher_inference": ("inference", teacher_inference),
             },
         )
+    elif args.job == "gsm8k-qwen-self-distill-smoke":
+        package = _one_job_package(
+            project_id=project,
+            work_package_id=f"train/{qwen_student.id}/self-distill-smoke",
+            stage="train",
+            job_id="self-distill",
+            definition=self_distillation_definition(),
+            bindings={
+                "model": ("model", qwen_student),
+                "environment": (
+                    "environment",
+                    _selection(catalog, "environment", "gsm8k-distill-train", EnvironmentBinding),
+                ),
+                "settings": (
+                    "training",
+                    _selection(catalog, "training", "qwen3.5-0.8b/self-distill-smoke-v1", SelfDistillationSettings),
+                ),
+                "training": (
+                    "training",
+                    _selection(catalog, "training", "training/qwen3.5-0.8b-trl-self-distill-lora@1", TrainingBinding),
+                ),
+                "rollout_inference": (
+                    "inference",
+                    _selection(catalog, "inference", "inference/qwen3.5-0.8b-vllm-distill-rollout@4", InferenceBinding),
+                ),
+            },
+        )
+        definition = self_distillation_definition()
     elif args.job == "gsm8k-qwen-peft-eval":
         remote = TrackioArtifactRef(
             project,

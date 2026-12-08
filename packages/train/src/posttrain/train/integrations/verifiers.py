@@ -68,7 +68,7 @@ from .native_records import (
     native_record as _native_record,
 )
 
-type OnlineRLTechnique = Literal["grpo", "dapo", "olmo3", "sampo", "gdpo", "capo", "distill"]
+type OnlineRLTechnique = Literal["grpo", "dapo", "olmo3", "sampo", "gdpo", "capo", "distill", "self_distill"]
 
 
 class VerifiersRolloutFailure(PartialRolloutBatchError):

@@ -34,6 +34,7 @@ from .requests import (
     GRPORequest,
     OnPolicyDistillationRequest,
     SAMPORequest,
+    SelfDistillationRequest,
     SFTRequest,
 )
 from .results import TeacherScoringSummary, TrainingResult
@@ -47,6 +48,7 @@ type DPOBackend = Callable[[TrainingContext, DPORequest, PreferenceDataset, Path
 type GRPOBackend = Callable[[TrainingContext, GRPORequest, Path], BackendTrainingResult]
 type SAMPOBackend = Callable[[TrainingContext, SAMPORequest, Path], BackendTrainingResult]
 type DistillationBackend = Callable[[TrainingContext, OnPolicyDistillationRequest, Path], BackendTrainingResult]
+type SelfDistillationBackend = Callable[[TrainingContext, SelfDistillationRequest, Path], BackendTrainingResult]
 
 _LIVE_ROLLOUT_POPULATION_METRICS = frozenset(
     {
@@ -127,6 +129,7 @@ def _prepare_interruption_recovery[
     | GDPORequest
     | CAPORequest
     | OnPolicyDistillationRequest
+    | SelfDistillationRequest
 ](
     context: TrainingContext,
     request: RequestT,
@@ -141,7 +144,11 @@ def _prepare_interruption_recovery[
         raise RuntimeError("training output path is not a directory")
 
     backend = request.training.backend.split("@", 1)[0]
-    if backend == "trl":
+    if backend == "trl" and isinstance(request, SelfDistillationRequest):
+        from .backends.trl.self_distillation_checkpoints import complete_checkpoints
+
+        candidates = complete = complete_checkpoints(output_dir)
+    elif backend == "trl":
         candidates = sorted(
             (
                 path
@@ -192,8 +199,9 @@ def _finish(
     | SAMPORequest
     | GDPORequest
     | CAPORequest
-    | OnPolicyDistillationRequest,
-    technique: Literal["sft", "dpo", "grpo", "dapo", "olmo3", "sampo", "gdpo", "capo", "distill"],
+    | OnPolicyDistillationRequest
+    | SelfDistillationRequest,
+    technique: Literal["sft", "dpo", "grpo", "dapo", "olmo3", "sampo", "gdpo", "capo", "distill", "self_distill"],
     backend: BackendTrainingResult,
     dataset: SupervisedDataset | PreferenceDataset | None = None,
     validation_dataset: SupervisedDataset | None = None,
@@ -202,7 +210,15 @@ def _finish(
     model = _source_model(request)
     resolved_dataset = (
         request.bridge.dataset
-        if isinstance(request, GRPORequest | SAMPORequest | GDPORequest | CAPORequest | OnPolicyDistillationRequest)
+        if isinstance(
+            request,
+            GRPORequest
+            | SAMPORequest
+            | GDPORequest
+            | CAPORequest
+            | OnPolicyDistillationRequest
+            | SelfDistillationRequest,
+        )
         else dataset
     )
     if resolved_dataset is None:
@@ -572,6 +588,38 @@ def distill(
     return _finish(context, request, "distill", backend)
 
 
+def self_distill(
+    context: TrainingContext,
+    request: SelfDistillationRequest,
+    *,
+    runner: SelfDistillationBackend | None = None,
+) -> TrainingResult:
+    """Round-based multi-turn self-distillation of the policy toward its own privileged-context teacher."""
+
+    selected_runner = runner or _self_distillation_backend(request.training.backend)
+    dataset = request.bridge.dataset
+    attributes = {
+        "technique": "self_distill",
+        "model_variant_id": request.policy.id,
+        "training_settings_id": request.settings.id,
+        "training_settings_revision": request.settings.revision,
+        "teacher": request.settings.teacher,
+        "teacher_context": request.settings.teacher_context,
+        "dataset_id": dataset.id,
+        **_seat_attributes(request),
+    }
+    context.event("training_started", attributes)
+    output_dir = context.workspace / "training" / "self_distill" / "trainer"
+    request = _prepare_interruption_recovery(context, request, output_dir)
+    backend = _run_environment_backend(
+        context,
+        request.bridge,
+        lambda active_context: selected_runner(active_context, request, output_dir),
+    )
+    context.metrics({"train/self_distill/final_loss": backend.summary.train_loss}, attributes=attributes)
+    return _finish(context, request, "self_distill", backend)
+
+
 def _run_environment_backend(
     context: TrainingContext,
     bridge: EnvironmentRolloutBridge,
@@ -676,6 +724,14 @@ def _distillation_backend(backend: str) -> DistillationBackend:
     raise ValueError(f"unsupported distillation training backend {backend!r}")
 
 
+def _self_distillation_backend(backend: str) -> SelfDistillationBackend:
+    if backend.split("@", 1)[0] == "trl":
+        from .backends.trl import run_self_distillation
+
+        return run_self_distillation
+    raise ValueError(f"unsupported self-distillation training backend {backend!r}")
+
+
 def _sampo_backend(backend: str) -> SAMPOBackend:
     product = backend.split("@", 1)[0]
     if product == "trl":
@@ -701,9 +757,10 @@ def _source_model(
     | SAMPORequest
     | GDPORequest
     | CAPORequest
-    | OnPolicyDistillationRequest,
+    | OnPolicyDistillationRequest
+    | SelfDistillationRequest,
 ) -> ModelVariant:
-    if isinstance(request, GRPORequest | SAMPORequest | GDPORequest | CAPORequest):
+    if isinstance(request, GRPORequest | SAMPORequest | GDPORequest | CAPORequest | SelfDistillationRequest):
         return request.policy
     if isinstance(request, OnPolicyDistillationRequest):
         return request.student
@@ -717,7 +774,8 @@ def _seat_attributes(
     | SAMPORequest
     | GDPORequest
     | CAPORequest
-    | OnPolicyDistillationRequest,
+    | OnPolicyDistillationRequest
+    | SelfDistillationRequest,
 ) -> dict[str, JsonValue]:
     update = request.training.update
     attributes: dict[str, JsonValue] = {
@@ -780,6 +838,27 @@ def _seat_attributes(
         if request.quantization is not None:
             attributes["quantization_plan_id"] = request.quantization.id
             attributes["quantization_recipe_digest"] = request.quantization.recipe_digest
+    if isinstance(request, SelfDistillationRequest):
+        settings = request.settings
+        attributes.update(
+            {
+                "self_distill_teacher": settings.teacher,
+                "self_distill_teacher_update_rate": settings.teacher_update_rate,
+                "self_distill_teacher_context": settings.teacher_context,
+                "self_distill_teacher_thinking": settings.teacher_thinking,
+                "self_distill_loss_tokens": settings.loss_tokens,
+                "self_distill_topk": settings.distillation_topk,
+                "self_distill_alpha": settings.distillation_alpha,
+                "self_distill_importance_ratio_cap": settings.importance_ratio_cap,
+                "self_distill_rounds": settings.rounds,
+                "self_distill_episodes_per_round": settings.episodes_per_round,
+                "environment_id": request.environment.id,
+                "environment_revision": request.environment.revision,
+                "inference_id": request.inference.id,
+                "inference_revision": request.inference.revision,
+                "rollout_target_id": request.inference.target.id,
+            }
+        )
     if isinstance(request, SAMPORequest):
         attributes.update(
             {
@@ -858,11 +937,13 @@ def _load_preferences(request: DPORequest) -> PreferenceDataset:
 __all__ = [
     "DPOBackend",
     "DistillationBackend",
+    "SelfDistillationBackend",
     "GRPOBackend",
     "SFTBackend",
     "TrainingContext",
     "distill",
     "dpo",
+    "self_distill",
     "grpo",
     "sft",
 ]
