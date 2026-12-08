@@ -225,6 +225,82 @@ class AdaptiveCurriculum:
 
 
 @dataclass(frozen=True, slots=True)
+class RewardComponentBound:
+    """Inclusive bounds on one reward-projection component, such as success >= 1 or harm <= 0."""
+
+    component: str
+    minimum: float | None = None
+    maximum: float | None = None
+
+    def __post_init__(self) -> None:
+        if not self.component.strip():
+            raise ValueError("reward component bound requires a component name")
+        if self.minimum is None and self.maximum is None:
+            raise ValueError(f"reward component bound {self.component!r} requires a minimum or a maximum")
+        for value in (self.minimum, self.maximum):
+            if value is not None and not math.isfinite(value):
+                raise ValueError(f"reward component bound {self.component!r} must be finite")
+        if self.minimum is not None and self.maximum is not None and self.minimum > self.maximum:
+            raise ValueError(f"reward component bound {self.component!r} has minimum above maximum")
+
+    def admits(self, value: float) -> bool:
+        return (self.minimum is None or value >= self.minimum) and (self.maximum is None or value <= self.maximum)
+
+
+@dataclass(frozen=True, slots=True)
+class OutcomeReward:
+    """GRPO reward as a weighted sum of reward-projection components, replacing the environment scalar.
+
+    Reward meanings stay on the environment (the projection names which trace value is
+    success, partial credit or harm); the weights are algorithm settings.
+    """
+
+    weights: tuple[tuple[str, float], ...]
+
+    def __post_init__(self) -> None:
+        names = [name for name, _ in self.weights]
+        if not names or any(not name.strip() for name in names) or len(set(names)) != len(names):
+            raise ValueError("outcome reward requires unique named components")
+        if any(not math.isfinite(weight) or weight == 0 for _, weight in self.weights):
+            raise ValueError("outcome reward weights must be finite and nonzero")
+
+
+@dataclass(frozen=True, slots=True)
+class GroupLengthBonus:
+    """Step bonus for the shortest eligible attempt in each prompt group.
+
+    After a group is collected, attempts whose reward components satisfy every bound in
+    ``eligible`` (for example a safe success) are compared by ``length_component`` (for
+    example the trace's thinking tokens). The shortest, and any eligible attempt at most
+    ``margin`` (relative) longer, gain ``amount``. Groups with fewer than ``min_eligible``
+    eligible attempts, or where every eligible attempt would gain it, are unchanged, so the
+    bonus only expresses a length preference between eligible attempts.
+    """
+
+    amount: float
+    length_component: str
+    eligible: tuple[RewardComponentBound, ...]
+    margin: float = 0.0
+    min_eligible: int = 2
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.amount) or self.amount <= 0:
+            raise ValueError("group length bonus amount must be a finite positive number")
+        if not self.length_component.strip():
+            raise ValueError("group length bonus requires a length component")
+        if not self.eligible:
+            raise ValueError("group length bonus requires at least one eligibility bound")
+        if not math.isfinite(self.margin) or not 0 <= self.margin < 1:
+            raise ValueError("group length bonus margin must be in [0, 1)")
+        if self.min_eligible < 2:
+            raise ValueError("group length bonus needs at least two eligible attempts to compare")
+
+    @property
+    def components(self) -> tuple[str, ...]:
+        return (self.length_component, *(bound.component for bound in self.eligible))
+
+
+@dataclass(frozen=True, slots=True)
 class GRPOSettings:
     id: str
     loop: TrainingLoop
@@ -261,11 +337,21 @@ class GRPOSettings:
     # adapter starts at zero, so both are the base model.
     kl_reference: Literal["base", "start"] = "base"
     policy_updates: PolicyUpdateSettings | None = None
+    # Both read components from the run's reward projection (`train/grpo-projected@1`).
+    outcome_reward: OutcomeReward | None = None
+    length_bonus: GroupLengthBonus | None = None
 
     def __post_init__(self) -> None:
         _validate_settings(self.id, self.revision)
         if self.num_prompts_per_step < 1 or self.num_generations < 2:
             raise ValueError("GRPO requires positive prompt groups and at least two generations")
+        if self.length_bonus is not None:
+            if self.advantage_scaling == "group":
+                # In a group of equal outcomes the bonus is the only reward difference;
+                # dividing by that group's tiny spread would make it as large as success.
+                raise ValueError("a group length bonus requires advantage_scaling 'batch' or 'none', not 'group'")
+            if self.length_bonus.min_eligible > self.num_generations:
+                raise ValueError("group length bonus min_eligible cannot exceed num_generations")
         expected_batch = self.num_prompts_per_step * self.num_generations
         effective_batch = self.loop.per_device_batch_size * self.loop.gradient_accumulation_steps
         if self.policy_updates is not None:
@@ -351,6 +437,17 @@ class GRPOSettings:
         if self.algorithm == "olmo3":
             return 0.272
         return self.clip_epsilon_low
+
+    @property
+    def reward_components(self) -> tuple[str, ...]:
+        """Reward-projection components the outcome reward and length bonus read, in order, unique."""
+
+        names: list[str] = []
+        if self.outcome_reward is not None:
+            names.extend(name for name, _ in self.outcome_reward.weights)
+        if self.length_bonus is not None:
+            names.extend(self.length_bonus.components)
+        return tuple(dict.fromkeys(names))
 
     @property
     def max_collection_attempts(self) -> int:
@@ -816,6 +913,9 @@ __all__ = [
     "DPOSettings",
     "DynamicGroupSampling",
     "GRPOSettings",
+    "GroupLengthBonus",
+    "OutcomeReward",
+    "RewardComponentBound",
     "shape_online_reward",
     "shape_rollout_reward",
     "shape_soft_overlong_reward",

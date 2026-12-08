@@ -28,8 +28,11 @@ from .profiles import (
     DPOSettings,
     DynamicGroupSampling,
     GDPOSettings,
+    GroupLengthBonus,
     GRPOSettings,
     OnPolicyDistillationSettings,
+    OutcomeReward,
+    RewardComponentBound,
     SAMPOSettings,
     SelfDistillationSettings,
     SFTSettings,
@@ -264,6 +267,26 @@ class AdaptiveCurriculumSchema(TrainCatalogSchema):
     exploration: float | None = Field(default=None, gt=0, le=1, allow_inf_nan=False)
 
 
+class RewardComponentBoundSchema(TrainCatalogSchema):
+    component: str
+    minimum: float | None = Field(default=None, allow_inf_nan=False)
+    maximum: float | None = Field(default=None, allow_inf_nan=False)
+
+
+class OutcomeRewardSchema(TrainCatalogSchema):
+    weights: dict[str, float] = Field(
+        description="Reward-projection component name to weight; the GRPO reward is the weighted sum."
+    )
+
+
+class GroupLengthBonusSchema(TrainCatalogSchema):
+    amount: float = Field(gt=0, allow_inf_nan=False)
+    length_component: str
+    eligible: tuple[RewardComponentBoundSchema, ...]
+    margin: float = Field(default=0.0, ge=0, lt=1)
+    min_eligible: int = Field(default=2, ge=2)
+
+
 class GRPOSettingsSchema(TrainCatalogSchema):
     selection_type: Literal["grpo-settings"]
     id: str
@@ -300,6 +323,8 @@ class GRPOSettingsSchema(TrainCatalogSchema):
             "from. They differ only when a run continues a trained adapter; a fresh LoRA adapter starts at zero."
         ),
     )
+    outcome_reward: OutcomeRewardSchema | None = None
+    length_bonus: GroupLengthBonusSchema | None = None
 
 
 class OnPolicyDistillationSettingsSchema(TrainCatalogSchema):
@@ -531,6 +556,19 @@ def decode_training_selection(
         adaptive_curriculum = values.pop("adaptive_curriculum")
         if adaptive_curriculum is not None:
             values["adaptive_curriculum"] = AdaptiveCurriculum(**adaptive_curriculum)
+        values.pop("outcome_reward")
+        if payload.outcome_reward is not None:
+            values["outcome_reward"] = OutcomeReward(tuple(payload.outcome_reward.weights.items()))
+        values.pop("length_bonus")
+        if payload.length_bonus is not None:
+            bonus = payload.length_bonus
+            values["length_bonus"] = GroupLengthBonus(
+                amount=bonus.amount,
+                length_component=bonus.length_component,
+                eligible=tuple(RewardComponentBound(**bound.model_dump()) for bound in bonus.eligible),
+                margin=bonus.margin,
+                min_eligible=bonus.min_eligible,
+            )
         return GRPOSettings(
             payload.id,
             TrainingLoop(**payload.loop.model_dump()),

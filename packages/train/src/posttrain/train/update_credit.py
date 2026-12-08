@@ -10,6 +10,7 @@ from typing import Literal, Protocol
 
 import numpy as np
 
+from .group_rewards import grpo_algorithm_rewards
 from .online_rl import EnvironmentRollout
 from .profiles import CAPOSettings, GDPOSettings, GRPOSettings, SAMPOSettings, shape_online_reward
 from .reward_advantages import compute_capo_advantages, compute_gdpo_advantages
@@ -229,12 +230,7 @@ class ScalarGroupCreditEstimator:
             len(group) != self.settings.num_generations for group in groups.values()
         ):
             raise InvalidPolicyUpdate("scalar credit requires exactly num_generations episodes per prompt group")
-        rewards = [
-            shape_online_reward(
-                self.settings, rollout.reward, len(rollout.completion_ids), is_truncated=rollout.is_truncated
-            )
-            for rollout in self.rows.rollouts
-        ]
+        rewards, _ = grpo_algorithm_rewards(self.settings, self.rows.rollouts, list(groups.values()))
         if not all(math.isfinite(value) for value in rewards):
             raise InvalidPolicyUpdate("scalar credit requires finite admitted native rewards")
         batch_std = statistics.stdev(rewards) if self.settings.advantage_scaling == "batch" else None

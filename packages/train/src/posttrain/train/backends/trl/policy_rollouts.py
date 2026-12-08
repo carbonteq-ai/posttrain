@@ -19,9 +19,10 @@ from posttrain.common import (
     TraceObservation,
 )
 
+from ...group_rewards import grpo_algorithm_rewards
 from ...grpo_observations import episode_ending_counts
 from ...online_rl import BehaviorPolicySpan, EnvironmentRollout, RolloutBatch, run_observed_rollouts
-from ...profiles import shape_online_reward
+from ...profiles import GRPOSettings, shape_online_reward
 from ...requests import CAPORequest, GDPORequest, GRPORequest, SAMPORequest
 from ...reward_advantages import compute_capo_advantages, compute_gdpo_advantages
 from ...sampo_advantages import compute_sampo_advantages
@@ -258,12 +259,9 @@ def collect_active_resolved_population(
             for index in batch:
                 group = tuple(by_task.get(tasks_by_index[index], ()))
                 complete = len(group) == generations
-                rewards = [
-                    shape_online_reward(
-                        settings, rollout.reward, len(rollout.completion_ids), is_truncated=rollout.is_truncated
-                    )
-                    for rollout in group
-                ]
+                # The spread rule sees the same shaped rewards credit uses, so a group whose
+                # safe successes differ only in length keeps its length-bonus signal.
+                rewards = _shaped_group_rewards(settings, group)
                 if complete and not all(math.isfinite(value) for value in rewards):
                     raise InvalidPolicyUpdate("resolved active classification requires finite shaped rewards")
                 eligible = complete and max(rewards) > min(rewards)
@@ -687,7 +685,16 @@ def rollout_function(
                 "tokens while mask_truncated_completions is enabled; increase max_completion_length or correct "
                 "the policy's termination behavior before retrying"
             )
-        if isinstance(request, GRPORequest | SAMPORequest):
+        if isinstance(request, GRPORequest):
+            if request.settings.length_bonus is not None and trainer.accelerator.num_processes != 1:
+                # Prompt groups can span ranks here; group-complete shaping would need a gather.
+                raise ValueError("the GRPO group length bonus currently requires single-process collection")
+            shaped_rewards, bonus_summary = grpo_algorithm_rewards(request.settings, rollouts)
+            if request.settings.length_bonus is not None:
+                bonus_sums, bonus_means = bonus_summary.totals()
+                update_totals.add_sums(optimizer_step, bonus_sums)
+                update_totals.add_means(optimizer_step, bonus_means)
+        elif isinstance(request, SAMPORequest):
             shaped_rewards = [
                 shape_online_reward(
                     request.settings,
@@ -917,3 +924,14 @@ def reward_functions(request: Any) -> Any:
 
 
 __all__ = ["reward_functions", "rollout_function", "technique"]
+
+
+def _shaped_group_rewards(settings: Any, group: Sequence[EnvironmentRollout]) -> list[float]:
+    """Algorithm rewards for one complete prompt group: GRPO's group shaping, else per-attempt shaping."""
+
+    if isinstance(settings, GRPOSettings):
+        return grpo_algorithm_rewards(settings, group, [list(range(len(group)))])[0]
+    return [
+        shape_online_reward(settings, rollout.reward, len(rollout.completion_ids), is_truncated=rollout.is_truncated)
+        for rollout in group
+    ]

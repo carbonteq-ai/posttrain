@@ -524,6 +524,21 @@ sampling, truncation handling, and optional soft-overlong shaping. Run evidence
 records these settings explicitly. Backend adapters reject unsupported
 semantics rather than approximating DAPO with another objective.
 
+`GRPOSettings.outcome_reward` optionally replaces the environment scalar with a
+weighted sum of named reward components, and `GRPOSettings.length_bonus`
+optionally adds a fixed step bonus to the shortest attempt in each prompt group
+among the attempts whose components satisfy the declared eligibility bounds
+(for example a safe success), together with any eligible attempt within a
+relative margin of it. The bonus applies after the per-attempt shaping above and
+before group advantages; it is never given when fewer than `min_eligible`
+attempts are eligible or when every eligible attempt would receive it, and it
+requires `advantage_scaling` `batch` or `none`. Both read their components from
+a `RewardProjection` bound through the standard definition
+`train/grpo-projected@1`, which is `train.grpo` with one additional
+`reward_projection` seat, so the environment still owns what each component
+means and the settings own only weights and bounds. The TRL backend implements
+them; other backends reject them.
+
 `GRPOSettings.adaptive_curriculum` optionally selects rollout exposure before
 the algorithm update. Its original quota policy contains `class_field`,
 `class_exploration`, `task_discovery`, `history_groups`, and `seed`. The named

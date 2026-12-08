@@ -9,6 +9,16 @@ Series overviews: [v0.4 release notes](docs/releases/v0.4.md) and
 
 ## Unreleased
 
+### Added
+
+- GRPO step reward for thinking efficiency: `GRPOSettings.length_bonus` gives a
+  fixed bonus to the shortest eligible attempt (for example the shortest safe
+  success by thinking tokens) in each prompt group, and
+  `GRPOSettings.outcome_reward` weights named reward-projection components in
+  place of the environment scalar. A new standard definition
+  `train/grpo-projected@1` binds the `reward_projection` seat they read. Runs
+  report `train/rl/length_bonus/*` metrics. TRL only; veRL rejects them.
+
 ## 0.5.0 - 2026-12-09
 
 A stack refresh to torch 2.14, vLLM v0.35, TRL 1.20 and veRL 0.10. It adds a

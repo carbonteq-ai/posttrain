@@ -23,6 +23,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from .group_rewards import grpo_algorithm_rewards
 from .online_rl import EnvironmentRollout
 from .profiles import CAPOSettings, GDPOSettings, GRPOSettings, SAMPOSettings, shape_online_reward
 from .sampo_advantages import ZERO_CREDIT_TOLERANCE, compute_sampo_advantages
@@ -59,7 +60,15 @@ def collection_metrics(
 
     if not rollouts:
         return {}
-    if isinstance(settings, GRPOSettings | SAMPOSettings):
+    groups: dict[str, list[int]] = {}
+    for index, rollout in enumerate(rollouts):
+        groups.setdefault(rollout.example_id, []).append(index)
+    bonus_metrics: dict[str, float] = {}
+    if isinstance(settings, GRPOSettings):
+        rewards, bonus_summary = grpo_algorithm_rewards(settings, rollouts, list(groups.values()))
+        if settings.length_bonus is not None:
+            bonus_metrics = bonus_summary.metrics()
+    elif isinstance(settings, SAMPOSettings):
         rewards = [
             shape_online_reward(
                 settings, rollout.reward, len(rollout.completion_ids), is_truncated=rollout.is_truncated
@@ -68,9 +77,6 @@ def collection_metrics(
         ]
     else:
         rewards = [rollout.reward for rollout in rollouts]
-    groups: dict[str, list[int]] = {}
-    for index, rollout in enumerate(rollouts):
-        groups.setdefault(rollout.example_id, []).append(index)
     group_stds = [_sample_std([rewards[index] for index in members]) for members in groups.values()]
     lengths = [sum(rollout.env_mask) for rollout in rollouts]
     values: dict[str, float] = {
@@ -81,6 +87,7 @@ def collection_metrics(
         "train/rl/completion_tokens_mean": math.fsum(lengths) / len(lengths),
         "train/rl/completion_tokens_max": float(max(lengths)),
         "train/rl/completion_truncation_rate": sum(rollout.is_truncated for rollout in rollouts) / len(rollouts),
+        **bonus_metrics,
     }
     if isinstance(settings, SAMPOSettings) and credit_estimator_id.startswith(SAMPO_CREDIT_ESTIMATOR_PREFIX):
         # The estimator sees contiguous complete groups of shaped copies; the
