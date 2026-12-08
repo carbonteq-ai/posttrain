@@ -252,6 +252,19 @@ hypothesis = "The Posttrain 0.5.0 veRL kind (veRL 0.10.0.post1 on the vLLM 0.35 
 owner = "posttrain-training"
 replacement_condition = "Promote after a retained two-step run completes on the published 0.5.0 veRL kind; replace it when a newer published veRL runtime supersedes this exact source and lock."
 
+[[gates]]
+id = "verl-grpo-release-0.5.0-8gb"
+work_package = ".posttrain/work_packages/gsm8k_verl_grpo_2_release_050_qualification_8gb.yaml"
+job_id = "grpo"
+tier = "experimental"
+state = "candidate"
+job_kind = "train.grpo"
+acceptance = "verifiers-trajectories"
+experiment_family = "verl-grpo-runtime-identity"
+hypothesis = "The Posttrain 0.5.0 veRL kind completes the same bounded two-step GRPO update on an 8 GB RTX 3070 Ti with a 256 MB weight-sync buffer."
+owner = "posttrain-training"
+replacement_condition = "Promote after a retained two-step run completes on the published 0.5.0 veRL kind on an 8 GB card; replace it with the 24 GB gate's successor when a newer published veRL runtime supersedes this exact source and lock."
+
 # Retired 2026-09-26: its multi-turn-alphabet-sort environment samples greedily, which SAMPO's online-RL checks reject; superseded by the AutomationBench SAMPO gate now kept in the AutomationBench project.
 [[gates]]
 id = "sampo-extended"
