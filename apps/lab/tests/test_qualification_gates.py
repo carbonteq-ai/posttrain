@@ -91,25 +91,23 @@ def test_package_registry_classifies_every_current_work_package() -> None:
 
     inventory = validate_qualification_project(layout, load_qualification_gates())
 
-    assert len(inventory.entries) == 139
-    assert len(inventory.active_gates) == 20
-    assert len(inventory.candidate_experiments) == 113
+    assert len(inventory.entries) == 59
+    assert len(inventory.active_gates) == 19
+    assert len(inventory.candidate_experiments) == 35
     # SAMPO packages that the VORTEX-refill contract can no longer run.
     assert {gate.id for gate in inventory.retired_gates} == {
-        "automationbench-sampo",
         "sampo-extended",
         "verl-sampo",
         "verl-sampo-mtp",
         "verl-sampo-mtp-turboquant",
         "verl-sampo-turboquant",
     }
-    assert len(inventory.classified) == 139
+    assert len(inventory.classified) == 59
     assert inventory.unclassified == ()
     assert {gate.id for gate in inventory.active_gates if gate.tier == "release"} == {
         "qwen2b-gsm8k-evaluation",
         "sft-data-prepare",
         "environment-library-gsm8k",
-        "environment-library-automationbench",
         "environment-library-mmlu-pro",
         "environment-library-ifeval",
         "environment-library-reasoning-gym",
@@ -223,10 +221,9 @@ def test_qualification_list_emits_a_stable_json_inventory(capsys: pytest.Capture
     payload = json.loads(capsys.readouterr().out)
 
     assert payload["schema_version"] == 2
-    assert len(payload["active_gates"]) == 20
-    assert len(payload["candidate_experiments"]) == 113
+    assert len(payload["active_gates"]) == 19
+    assert len(payload["candidate_experiments"]) == 35
     assert {gate["id"] for gate in payload["retired_gates"]} == {
-        "automationbench-sampo",
         "sampo-extended",
         "verl-sampo",
         "verl-sampo-mtp",
@@ -241,6 +238,6 @@ def test_qualification_list_labels_candidates_as_non_active_experiments(capsys: 
 
     output = capsys.readouterr().out
 
-    assert "automationbench-grpo\tcandidate\texperimental" in output
-    assert "lfm26-automationbench-vortex-20-local\tcandidate\texperimental" in output
-    assert "summary\tactive=20\tcandidates=113\tretired_gates=6" in output
+    assert "gemma4-unified-serving\tcandidate\texperimental" in output
+    assert "verl-grpo-adapter-continuation\tcandidate\texperimental" in output
+    assert "summary\tactive=19\tcandidates=35\tretired_gates=5" in output

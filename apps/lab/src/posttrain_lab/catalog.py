@@ -13,7 +13,6 @@ from posttrain.common import (
     Workload,
 )
 from posttrain.common.selections import Selection
-from posttrain.eval import EnvironmentBinding
 from posttrain.train import (
     DPOSettings,
     GRPOSettings,
@@ -49,11 +48,6 @@ def _selection[SelectionT: Selection](
 
 
 _REFERENCE_CATALOG = open_catalog(scope="posttrain-lab")
-AUTOMATIONBENCH_ZAPIER_GRPO = _selection(
-    _REFERENCE_CATALOG,
-    CatalogRef("environment", "automationbench-zapier-simple-grpo"),
-    EnvironmentBinding,
-)
 QWEN_35_2B_BF16 = _selection(
     _REFERENCE_CATALOG,
     CatalogRef("model", "models/qwen3.5-2b@bf16"),
@@ -99,11 +93,6 @@ QWEN_GRPO_MTP_VLLM = _selection(
     CatalogRef("inference", "inference/qwen3.5-2b-vllm-rollout-mtp@1"),
     InferenceBinding,
 )
-QWEN_AUTOMATIONBENCH_GRPO_MTP_VLLM = _selection(
-    _REFERENCE_CATALOG,
-    CatalogRef("inference", "inference/qwen3.5-0.8b-vllm-automationbench-rollout-mtp@1"),
-    InferenceBinding,
-)
 QWEN_DISTILL_ROLLOUT_VLLM = _selection(
     _REFERENCE_CATALOG,
     CatalogRef("inference", "inference/qwen3.5-0.8b-vllm-distill-rollout@4"),
@@ -132,11 +121,6 @@ QWEN35_TRL_LORA = _selection(
 QWEN35_DISTILL_TRL_LORA = _selection(
     _REFERENCE_CATALOG,
     CatalogRef("training", "training/qwen3.5-0.8b-trl-distill-lora@1"),
-    TrainingBinding,
-)
-QWEN35_AUTOMATIONBENCH_TRL_LORA_THINKING = _selection(
-    _REFERENCE_CATALOG,
-    CatalogRef("training", "training/qwen3.5-0.8b-trl-automationbench-lora-thinking@1"),
     TrainingBinding,
 )
 LFM25_TRL_QLORA = _selection(
@@ -177,11 +161,6 @@ QWEN35_GRPO = _selection(
 QWEN35_GRPO_MTP = _selection(
     _REFERENCE_CATALOG,
     CatalogRef("training", "qwen3.5-2b/grpo-mtp-smoke-v2"),
-    GRPOSettings,
-)
-QWEN35_AUTOMATIONBENCH_GRPO_MTP = _selection(
-    _REFERENCE_CATALOG,
-    CatalogRef("training", "automationbench/qwen3.5-0.8b/grpo-mtp-smoke-v1"),
     GRPOSettings,
 )
 QWEN35_DISTILL = _selection(
@@ -236,7 +215,6 @@ def resolved_snapshot(catalog: Catalog, *refs: CatalogRef) -> dict[str, JsonValu
 
 
 __all__ = [
-    "AUTOMATIONBENCH_ZAPIER_GRPO",
     "open_project_catalog",
     "FOUNDATION_SMOKE",
     "LFM25_TRL_QLORA",
@@ -245,8 +223,6 @@ __all__ = [
     "LOCAL_CUDA_TEACHER_8GB",
     "QWEN35_DISTILL",
     "QWEN35_DISTILL_TRL_LORA",
-    "QWEN35_AUTOMATIONBENCH_GRPO_MTP",
-    "QWEN35_AUTOMATIONBENCH_TRL_LORA_THINKING",
     "QWEN35_SFT_VALIDATED_SMOKE",
     "QWEN35_TRL_QLORA",
     "QWEN_35_2B_AWQ_4BIT",
@@ -256,7 +232,6 @@ __all__ = [
     "QWEN_DISTILL_ROLLOUT_VLLM",
     "QWEN_EVAL_VLLM",
     "QWEN_GRPO_MTP_VLLM",
-    "QWEN_AUTOMATIONBENCH_GRPO_MTP_VLLM",
     "QWEN_GRPO_VLLM",
     "QWEN_SCREEN_VLLM",
     "QWEN_TEACHER_SCORE_VLLM",
