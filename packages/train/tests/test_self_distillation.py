@@ -204,6 +204,8 @@ class TestSettings:
             ({"teacher_context": "not a provider"}, "package.module:callable"),
             ({"max_completion_length": 900}, "max_length"),
             ({"distillation_alpha": 1.5}, "distillation_alpha"),
+            ({"untrained_call_parameters": ("body", "body")}, "untrained_call_parameters"),
+            ({"untrained_call_parameters": (" body",)}, "untrained_call_parameters"),
         ],
     )
     def test_rejects_invalid(self, overrides: dict[str, object], message: str) -> None:
@@ -228,11 +230,13 @@ class TestSettings:
                 "teacher_context": "my_project.feedback:teacher_view",
                 "teacher_thinking": "muted",
                 "loss_tokens": "tail",
+                "untrained_call_parameters": ["body", "subject"],
             },
             {},
         )
         assert isinstance(decoded, SelfDistillationSettings)
         assert decoded.rounds == 10 and decoded.teacher_context == "my_project.feedback:teacher_view"
+        assert decoded.untrained_call_parameters == ("body", "subject")
 
 
 class TestRequest:
@@ -371,6 +375,7 @@ class TestChains:
         episodes, excluded = episodes_from_rollouts(rollouts, batch, recorder, Tokenizer())
         assert [e.episode_id for e in episodes] == ["trace-0"]
         assert episodes[0].final_text == "Answer 12" and episodes[0].prompt_group_id == batch.prompt_group_ids[0]
+        assert episodes[0].native_trace is rollouts[0].trace
         assert excluded == [{"episode_id": "trace-1", "reason": "first_prompt_not_recorded"}]
 
 
@@ -426,8 +431,15 @@ class TestTrlTranslation:
         sdpo = pytest.importorskip("trl.experimental.sdpo")
         if not hasattr(sdpo, "MultiTurnSDPOConfig"):
             pytest.skip("the installed TRL fork predates MultiTurnSDPOConfig (1.20.0.dev2)")
-        config = sdpo_config(_request(_settings(teacher="start", teacher_update_rate=0.0, loss_tokens="calls")))
+        config = sdpo_config(
+            _request(
+                _settings(
+                    teacher="start", teacher_update_rate=0.0, loss_tokens="calls", untrained_call_parameters=("body",)
+                )
+            )
+        )
         assert config.teacher_update_rate == 0.0 and config.loss_tokens == "calls"
+        assert config.untrained_call_parameters == ("body",)
         assert config.enable_thinking is True and config.learning_rate == 2e-5 and config.episodes_per_step == 4
 
 

@@ -922,7 +922,13 @@ with the messages it rendered). It has no teacher model or teacher-scoring
 seat: the teacher is an EMA or start-adapter copy of the policy's LoRA adapter.
 The `teacher_context` provider is a selection inside the settings (`none`,
 `outcome`, or a project `package.module:callable`), so task feedback stays in
-the project or environment. The first backend is the CarbonTeq TRL fork's
+the project or environment. A provider is called with one
+`SelfDistillationEpisode` (episode and prompt-group ids, reward, truncation,
+exact token chain, final text, and `native_trace`: the rollout's unchanged
+native `TraceObservation`), every episode of its prompt group in the round, and
+the settings; it returns a `TeacherView` or `None` to exclude the episode.
+`SelfDistillationSettings.untrained_call_parameters` names tool-call parameters
+whose values are not trained. The first backend is the CarbonTeq TRL fork's
 `MultiTurnSDPOTrainer` with colocated vLLM LoRA hot-swap; its recovery
 checkpoint holds the student, teacher (and anchor) adapters, optimizer and RNG
 state.

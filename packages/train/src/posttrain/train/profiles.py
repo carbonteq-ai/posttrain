@@ -709,6 +709,9 @@ class SelfDistillationSettings:
     ``teacher_context`` names the provider of the teacher's privileged view: ``"none"`` (the student's own
     context), ``"outcome"`` (the episode's verified outcome and, when one exists, a successful sibling's final
     answer in the first message), or ``"module:callable"`` for a project-owned provider.
+
+    ``untrained_call_parameters`` names tool-call parameters whose values are left out of the loss (free text such
+    as a message body, whose wording the teacher has no better view of); the call's other tokens stay trained.
     """
 
     id: str
@@ -725,6 +728,7 @@ class SelfDistillationSettings:
     teacher_thinking: Literal["copy", "muted"] = "copy"
     success_threshold: float = 1.0
     loss_tokens: SelfDistillationLossTokens = "all"
+    untrained_call_parameters: tuple[str, ...] = ()
     distillation_topk: int = 20
     distillation_alpha: float = 1.0
     importance_ratio_cap: float = 2.0
@@ -752,6 +756,10 @@ class SelfDistillationSettings:
             raise ValueError("an EMA teacher needs a positive teacher_update_rate; select teacher 'start' instead")
         if self.teacher_context not in ("none", "outcome") and not _PROVIDER.fullmatch(self.teacher_context):
             raise ValueError("teacher_context must be 'none', 'outcome' or 'package.module:callable'")
+        if any(not name or name != name.strip() for name in self.untrained_call_parameters) or len(
+            set(self.untrained_call_parameters)
+        ) != len(self.untrained_call_parameters):
+            raise ValueError("untrained_call_parameters must be distinct, non-empty parameter names")
         if self.teacher_thinking == "muted" and self.loss_tokens != "tail":
             raise ValueError("a muted teacher has no thinking to compare: select loss_tokens 'tail'")
         if not 0 <= self.distillation_alpha <= 1 or self.importance_ratio_cap <= 0:

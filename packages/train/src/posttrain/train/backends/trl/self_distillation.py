@@ -195,6 +195,7 @@ def episodes_from_rollouts(
                 is_truncated=rollout.is_truncated,
                 chain=chain,
                 final_text=_final_text(tokenizer, chain),
+                native_trace=rollout.trace,
             )
         )
     return episodes, excluded
@@ -248,6 +249,7 @@ def sdpo_config(request: SelfDistillationRequest) -> Any:
         importance_ratio_cap=settings.importance_ratio_cap,
         loss_chunk_size=settings.loss_chunk_size,
         loss_tokens=settings.loss_tokens,
+        untrained_call_parameters=settings.untrained_call_parameters,
         enable_thinking=(thinking == "thinking") if request.policy.family == "qwen3.5" else None,
         trainer_reserved_limit_gib=float(
             cast(float, request.training.backend_options.get("trainer_reserved_limit_gib", 4.0))

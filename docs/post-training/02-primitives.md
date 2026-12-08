@@ -750,11 +750,16 @@ and, when a sibling in the same prompt group succeeded, that sibling's final
 answer). Any other value is a `package.module:callable` supplied by the project
 or environment; what a task's feedback says, which turn was wrong, and which
 turns are trained remain environment or project policy and never move into
-`posttrain.train` or the trainer fork. A provider may exclude an episode. The
+`posttrain.train` or the trainer fork. A provider may exclude an episode. A
+provider receives each episode's exact token chain, verified reward, final
+text, and the environment's native trace of that episode unchanged (for
+Verifiers, the terminal trace record), so a project provider derives its
+feedback from the same evidence the environment recorded. The
 loss is the importance-weighted top-k divergence between the student's and the
 teacher's next-token distributions on the student's sampled tokens, with a
 selectable token class (all, post-thinking tail, reasoning and calls, calls,
-calls with an anchor to the start adapter). Verifiers reward is evidence for
+calls with an anchor to the start adapter), and the settings may name
+tool-call parameters whose free-text values are left out of the loss. Verifiers reward is evidence for
 the provider and for run summaries; it is never a distillation loss and
 `train.self_distill` is not routed through GRPO.
 

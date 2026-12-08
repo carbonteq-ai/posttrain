@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, Protocol, cast
 
-from posttrain.common import JsonValue
+from posttrain.common import JsonValue, TraceObservation
 
 from .online_rl import EnvironmentRollout, PolicyTurnRequest, PolicyTurnResult
 from .profiles import SelfDistillationSettings
@@ -85,7 +85,12 @@ class ExactTokenChain:
 
 @dataclass(frozen=True, slots=True)
 class SelfDistillationEpisode:
-    """One admitted fresh trajectory with its verified outcome."""
+    """One admitted fresh trajectory with its verified outcome.
+
+    ``native_trace`` is the environment's own trace of the episode, unchanged (for Verifiers, the terminal trace
+    record the rollout bridge observed). Project teacher-context providers read their environment's evidence from it;
+    the generic providers do not use it.
+    """
 
     episode_id: str
     example_id: str
@@ -94,6 +99,7 @@ class SelfDistillationEpisode:
     is_truncated: bool
     chain: ExactTokenChain
     final_text: str = ""
+    native_trace: TraceObservation | None = None
 
     def succeeded(self, threshold: float) -> bool:
         return self.reward >= threshold

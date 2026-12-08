@@ -333,6 +333,7 @@ class SelfDistillationSettingsSchema(TrainCatalogSchema):
     loss_tokens: Literal[
         "all", "tail", "reasoning+calls", "calls", "calls+anchor", "calls+anchor+decision", "reasoning+calls+decision"
     ] = "all"
+    untrained_call_parameters: tuple[str, ...] = ()
     distillation_topk: int = Field(default=20, gt=0)
     distillation_alpha: float = Field(default=1.0, ge=0, le=1, allow_inf_nan=False)
     importance_ratio_cap: float = Field(default=2.0, gt=0, allow_inf_nan=False)
