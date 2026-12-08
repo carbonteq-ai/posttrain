@@ -1,10 +1,14 @@
 # Verifiers (library)
 
-> **0.5.0 candidate (unpublished):** fork commit
-> `a534e62c08efa00fde1b75ef2c19461f7b0bfc0a` (branch `codex/mcp-2.2-vllm-v035` from
-> `bc70a7de`): `mcp==2.2.0`, which vLLM v0.35 requires, and tool exceptions re-raised as
-> `ToolError` so the model still sees their text (backport of upstream `6b0356e1`).
-> Replace the pin below on publication.
+> **Selected for 0.5.0 (published):** `0.3.2.dev111`, tag
+> [`carbonteq-v0.3.2.dev111`](https://github.com/carbonteq-ai/verifiers/releases/tag/carbonteq-v0.3.2.dev111), commit
+> `b735637e3b32ab4d6ca0c3b8a4f6729682ce4ce7`; wheel SHA-256
+> `ef2b9b1ba63aada8de2783a760f1dd3bccc18ecbfd5a8c4c28be3c5c69f5094c`, sdist
+> `4862c46e5d3a603b2ba044d48a3432849127eb5bb56783a94ab6178ea4ff2517`. Over dev110 (`a534e62c`: `mcp==2.2.0`, which
+> vLLM v0.35 requires, and tool exceptions re-raised as `ToolError` so the model still sees their text, a backport of
+> upstream `6b0356e1`) it pins the bundled Null/Bash chat program to `openai>=2.54,<3`; unbounded, openai 3.x
+> rejected the program's `httpx.Timeout` before the first model call. `packages/{data,eval,train}`, the job-kind
+> profiles, the veRL backend project and `general_smoke.py` select it.
 
 Local Trello label inventory repair (2026-10-05): candidate read capture accepts
 audited acknowledged label mutations without manufacturing read facts.39related

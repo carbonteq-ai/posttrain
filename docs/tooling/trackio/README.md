@@ -1,11 +1,15 @@
 # Trackio fork and maintenance
 
-> **0.5.0 candidate (unpublished):** `0.31.5.post14.dev36`, fork commit
-> `5ad7c28314344735b5e762c52ebdc5d4d4dc7b1a` (branch `codex/v035-deps` from dev35):
-> `huggingface-hub<3` and `pillow<14`, which vLLM v0.35 requires. No code changes.
-> Wheel sha256 `381305b1…`, sdist `3d02e474…`. Replace the selection below on publication.
+Selected for 0.5.0: `0.31.5.post14.dev36`, tag
+[`carbonteq-v0.31.5.post14.dev36`](https://github.com/carbonteq-ai/trackio/releases/tag/carbonteq-v0.31.5.post14.dev36)
+(GitHub prerelease) at ledger commit `7218afa636f7758c3bc693b1d737d6aec65ef938` over `5ad7c283` (branch
+`codex/v035-deps` from dev35): `huggingface-hub<3` and `pillow<14`, which vLLM v0.35 requires; no code changes.
+Wheel SHA-256 `381305b13ec19ed93364df3a0ffeb0471d2b8b26e624acee35c8a021246bde6c`, sdist
+`a8c63f7e5cb0f101824efa62a95f7554978fd76f60f3b1c74bba38678691f0b0`, served by `carbonteq/dev`.
+`packages/tracking-trackio/pyproject.toml`, `uv.lock`, `profiles/common.txt`, the quantization tool,
+`release/forks.toml` and the CI mirror select it. The shared server still runs dev35, the base of dev36.
 
-`0.31.5.post14.dev35` (fork commit `83663d4a9d7638a830df1290d093351349c5be10`
+Previous selection: `0.31.5.post14.dev35` (fork commit `83663d4a9d7638a830df1290d093351349c5be10`
 on `codex/next-release`, built on the dev34 tag `29815340`; tag
 `carbonteq-v0.31.5.post14.dev35`, GitHub prerelease; wheel
 `55342622ccd256f6d5a64bb500d568ddbb5b4c14ba060e4457c255237d1e426e`, sdist

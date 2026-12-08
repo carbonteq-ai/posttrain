@@ -57,8 +57,8 @@ The CUDA build of `causal-conv1d` used by the GPU training profiles is a
 the wheelhouse directory before installing a GPU extra:
 
 ```bash
-curl -L -o posttrain-wheelhouse/causal_conv1d-1.7.0+cu130torch2.13-cp313-cp313-linux_x86_64.whl \
-  "https://github.com/carbonteq-ai/causal-conv1d/releases/download/carbonteq-v1.7.0%2Bcu130torch2.13/causal_conv1d-1.7.0%2Bcu130torch2.13-cp313-cp313-linux_x86_64.whl"
+curl -L -o posttrain-wheelhouse/causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl \
+  "https://github.com/carbonteq-ai/causal-conv1d/releases/download/carbonteq-v1.7.0%2Bcu130torch2.14/causal_conv1d-1.7.0%2Bcu130torch2.14-cp313-cp313-linux_x86_64.whl"
 ```
 
 ## Install from a private package index (optional)

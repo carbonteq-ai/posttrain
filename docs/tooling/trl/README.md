@@ -1,21 +1,20 @@
 # TRL
 
-> **0.5.0 candidate (unpublished):** `1.20.0.dev1`, fork commit
-> `eafec14ed25f5ab40522f1c87349a767ba890cd9` (branch `codex/carbonteq-v1.20-candidate`,
-> upstream main `b1e22ad6` merged into post15). Accepts vLLM 0.35.x. Wheel sha256
-> `dd9f7ee7…`, sdist `fec723bd…`. Replace the selection below on publication.
+Selected for 0.5.0: `1.20.0.dev2`, published as
+[carbonteq-v1.20.0.dev2](https://github.com/carbonteq-ai/trl/releases/tag/carbonteq-v1.20.0.dev2) at commit
+`ef3e0375830867a51433d29a1a7cfe6b760fb9f4` (branch `codex/carbonteq-v1.20-sdpo`), on `1.20.0.dev1` (`6acc3e16`,
+upstream main `b1e22ad6` merged into post15). Retained wheel SHA-256
+`0a7b6b73f0121185d939a40395150283838166805e08a8f4facb91a6216a75f4`; sdist SHA-256
+`f1a18f28cd1a659855514d155649e825da1a25c9cff423ffdd9462e5b6af4f62`; served by `carbonteq/dev`. Its `vllm` extra pins
+vLLM `carbonteq-v0.35.0.post1`. Over dev1 it adds `trl.experimental.sdpo.MultiTurnSDPOTrainer` (exact-token multi-turn
+self-distillation with an EMA or frozen adapter teacher, round checkpoints) and
+`trl.generation.lora_hot_swap.LoRARolloutEngine`; Posttrain uses them for `train.self_distill` (plan
+`docs/plan/sdpo-into-trl-fork.md`). TRL 1.20 computes the vLLM importance-sampling ratio inside
+`GRPOTrainer._compute_loss`; the former `_vllm_importance_sampling_ratio` method is gone. `packages/train/pyproject.toml`
+(`trl==1.20.0.dev2`, `[tool.posttrain.trl]`), `uv.lock`, `release/forks.toml`, the job-kind locks, the base catalog
+`trl-fork@current` digest and the CI wheel identity select it.
 
-> **0.5.0 SDPO candidate (local, unpublished):** `1.20.0.dev2` on branch
-> `codex/carbonteq-v1.20-sdpo` (`../trl-sdpo`) on top of dev1 `6acc3e16`. Adds
-> `trl.experimental.sdpo.MultiTurnSDPOTrainer` (exact-token multi-turn
-> self-distillation with an EMA or frozen adapter teacher, round checkpoints) and
-> `trl.generation.lora_hot_swap.LoRARolloutEngine`; Posttrain uses them for
-> `train.self_distill` (plan `docs/plan/sdpo-into-trl-fork.md`). Evidence: 71 fork
-> CPU tests; GPU parity with the AutomationBench payload trainer on Qwen3.5-0.8B
-> at the payload's own bf16 noise floor. Commit and artifact hashes are recorded
-> by the release session on publication.
-
-Selected: `1.12.0.post14`, published as
+Previous selection: `1.12.0.post14`, published as
 [carbonteq-v1.12.0.post14](https://github.com/carbonteq-ai/trl/releases/tag/carbonteq-v1.12.0.post14)
 at immutable source `09312dd1d96603587d1a24c3b714836cf67400f1`, based on
 maintained source d97a2cf619f94c7076a720116d75f85dfd62382b. It is post13 plus one

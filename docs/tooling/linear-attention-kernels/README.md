@@ -29,7 +29,7 @@ vLLM sampler ran different Gated DeltaNet implementations.
 | Package | Version | Source | Artifact SHA-256 |
 | --- | --- | --- | --- |
 | fla-core | 0.5.2 | PyPI (`fla_core-0.5.2-py3-none-any.whl`) | `5e830c85bad3d0d34677f98ac7074d08687a3756f0f0499d95ceb96eb6920761` |
-| causal-conv1d | 1.7.0+cu130torch2.13 | CarbonTeq rebuild of upstream `v1.7.0` (`cd81f0413cad2fc1e6f17e785ac39f59aae690cd`), `carbonteq-dev` | `b69f39142ac88cac91cba5f954cb616c50bc49933cd84f349319420470a4947a` |
+| causal-conv1d | 1.7.0+cu130torch2.14 | CarbonTeq rebuild of upstream `v1.7.0` (`cd81f0413cad2fc1e6f17e785ac39f59aae690cd`) for torch 2.14, `carbonteq-dev` | `d887d4a450147d3c46540006d28840d970631c924683df4222fb40c25e2d5beb` |
 
 fla-core needs only `einops` (plus the image's torch and Triton 3.7.1). The
 `flash-linear-attention` distribution adds `fla.layers`/`fla.models` and a
@@ -85,6 +85,19 @@ then `.github/workflows/publish-causal-conv1d-internal.yml` downloads those
 exact bytes on the `lan-release` runner, checks the hash and uploads them to
 `https://pypi.lan/carbonteq/dev/`. The runner holds the index credentials
 (`UV_PUBLISH_USERNAME`/`UV_PUBLISH_PASSWORD`); forks and workstations do not.
+
+Status for 0.5.0: the torch 2.14 rebuild is published as the release
+[`carbonteq-v1.7.0+cu130torch2.14`](https://github.com/carbonteq-ai/causal-conv1d/releases/tag/carbonteq-v1.7.0%2Bcu130torch2.14)
+(ledger commit `d44a4a845fdfb88b582909c08e2f0dc899ed8fc0`; wheel
+`causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl`, SHA-256
+`d887d4a450147d3c46540006d28840d970631c924683df4222fb40c25e2d5beb`), served by `carbonteq/dev` at
+`https://pypi.lan/carbonteq/dev/+f/d88/7d4a450147d3c/causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl`.
+It was built on the workstation with `CAUSAL_CONV1D_LOCAL_VERSION=cu130torch2.14` against torch 2.14.0+cu130 from the
+same unmodified upstream source. The `trl` extra, `profiles/supervised.txt`, `profiles/transform.txt`, the quantization
+tool, `release/forks.toml` and the CI mirror select it. The veRL backend environment stays on torch 2.13 and keeps the
+`1.7.0+cu130torch2.13` wheel described below.
+
+The torch 2.13 build (the selection before 0.5.0) follows.
 
 Status: **published to `carbonteq/dev` and locked.** The fork is
 <https://github.com/carbonteq-ai/causal-conv1d> (ledger commit
