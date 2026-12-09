@@ -2264,7 +2264,7 @@ triton-windows==3.9.0.post30 ; sys_platform == 'win32' \
     --hash=sha256:14efee65f0ae116996696fd3b22f8319002894d0772f8c6055f879fac814f0e1 \
     --hash=sha256:a3d0034649de95a8bb19bd805b33d230c87af5a031fa26bddbb56b490acc2436
     # via humming-kernels
-trl @ https://pypi.lan/carbonteq/dev/+f/0a7/b6b73f0121185/trl-1.20.0.dev2-py3-none-any.whl#sha256=0a7b6b73f0121185d939a40395150283838166805e08a8f4facb91a6216a75f4
+trl @ https://pypi.lan/carbonteq/dev/+f/9b9/ad1178c6f7364/trl-1.20.0.dev3-py3-none-any.whl#sha256=9b9ad1178c6f7364084d02583c8fe02031601db72d84071e9eca0307c8e144b6
     # via posttrain-train
 truststore==0.10.4 ; sys_platform != 'emscripten' \
     --hash=sha256:9d91bd436463ad5e4ee4aba766628dd6cd7010cf3e2461756b3303710eebc301 \

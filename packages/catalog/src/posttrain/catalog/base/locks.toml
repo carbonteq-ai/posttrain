@@ -3,5 +3,5 @@ schema_version = 1
 
 [locks."trl-fork@current"]
 source = "uv.lock"
-source_revision = "ef3e0375830867a51433d29a1a7cfe6b760fb9f4"
-dependency_lock_sha256 = "f292be05ae31c3663e6dbeb5686a17ddb2c103811325cf31783a274ec9ae710d"
+source_revision = "d0f6fa306af16626841c1e635e5c710ca1663a71"
+dependency_lock_sha256 = "1b876614873eca4c1c7529733f40af2e153a38a67d2e8758a28ff03c8729c94c"

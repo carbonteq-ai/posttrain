@@ -722,7 +722,7 @@ def test_fork_ledger_cross_checks_direct_runtime_environment_and_service_boundar
     entries = {entry.id: entry for entry in load_fork_ledger(repository_root)}
 
     assert entries["carbonteq-trackio"].version == "0.31.5.post14.dev36"
-    assert entries["trl"].revision == "ef3e0375830867a51433d29a1a7cfe6b760fb9f4"
+    assert entries["trl"].revision == "d0f6fa306af16626841c1e635e5c710ca1663a71"
     assert entries["verl"].release_tag == "carbonteq-v0.10.0.post1"
     assert entries["causal-conv1d"].revision == "d44a4a845fdfb88b582909c08e2f0dc899ed8fc0"
     assert entries["causal-conv1d"].artifacts == {
@@ -1334,8 +1334,8 @@ def test_required_fork_index_check_uses_every_python_fork_hash(monkeypatch: pyte
     assert {item["filename"] for item in artifacts} == {
         "carbonteq_trackio-0.31.5.post14.dev36-py3-none-any.whl",
         "carbonteq_trackio-0.31.5.post14.dev36.tar.gz",
-        "trl-1.20.0.dev2-py3-none-any.whl",
-        "trl-1.20.0.dev2.tar.gz",
+        "trl-1.20.0.dev3-py3-none-any.whl",
+        "trl-1.20.0.dev3.tar.gz",
         "carbonteq_renderers-0.1.12.post1.dev4-py3-none-any.whl",
         "carbonteq_renderers-0.1.12.post1.dev4.tar.gz",
         # Wheel-only fork release: the retained platform wheel, no sdist.

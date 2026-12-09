@@ -17,7 +17,7 @@ required = true
 id = "trl"
 scope = "direct-package"
 repository = "https://github.com/carbonteq-ai/trl"
-release_tag = "carbonteq-v1.20.0.dev2"
+release_tag = "carbonteq-v1.20.0.dev3"
 required = true
 
 [[fork]]
