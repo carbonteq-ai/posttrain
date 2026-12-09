@@ -835,10 +835,15 @@ already uses select an offload for TRL too:
       optimizer_offload: true   # optimizer state (large only for full updates)
 
 Posttrain (no fork change) wraps the colocated engine instance's `wake_up` and
-`sleep`. A wake that restores the KV cache (`tags` with `kv_cache`, or none)
-first copies the trainer's tensors into reusable pinned host buffers and empties
-the CUDA cache; `sleep` first lets vLLM release its memory and then copies them
-back. A weights-only wake (weight synchronization) leaves the trainer in place.
+`sleep`. A weights-only wake (weight synchronization) starts copying the
+trainer's tensors to pinned host memory on a dedicated CUDA stream, overlapping
+the wake, and leaves them in place; the wake that restores the KV cache (`tags`
+with `kv_cache`, or none) waits for those copies (re-copying anything changed
+since), swaps the tensors to host memory and empties the CUDA cache. `sleep`
+first lets vLLM release its memory and then enqueues the copy back, with the
+compute stream waiting on it rather than the host. Tensors of one dtype share
+one flat pinned host buffer and, after the first restore, one flat device
+allocation, so each transfer is one DMA per dtype.
 The trainer copy and the KV cache are therefore never resident together, and
 `Parameter` objects keep their identity, so optimizer references, tied weights
 and adapters stay valid and restored values are bit-identical. Because vLLM
@@ -878,8 +883,21 @@ KV cache took the trainer's place. Grad norms 4.64/0.53/0.30/0.34 off against
 4.31/0.38/0.33/0.37 on, and the sampler-trainer mean log-prob gap
 0.0196/0.0126/0.0113/0.0123 against 0.0182/0.0128/0.0118/0.0125 (IS ratio
 1.000 in both): the restored trainer scores tokens as before. A direct
-real-model check measured 1.46 GiB moved, 16 MiB left allocated, 0.18 s
-offload and 0.15 s restore with bit-identical parameters and AdamW state.
+real-model check measured 1.46 GiB moved and 16 MiB left allocated, with
+bit-identical parameters and AdamW state.
+
+Copy cost on that card (1.46 GiB; this slot's raw ceiling is 11.4 GB/s
+device-to-host and 12.2 GB/s host-to-device): tensor-by-tensor copies blocked
+0.189 s to offload and 0.138 s to restore. Bucketed copies on the copy stream
+block 0.190 s for an offload that is not overlapped (link-bound, 46 ms of it
+`empty_cache` handing memory to vLLM), 0.05-0.10 s for one begun at the
+weights wake, and 0.010 s to restore, the 0.131 s copy (12.0 GB/s) finishing
+behind the trainer's host work. The rerun of the offload-on arm with these
+copies (run `665e6c73`) reproduced the first update's rollouts, loss
+(0.000757) and sampler-trainer gap (0.01824) exactly, grad norm 4.278 against
+4.312 (bf16 backward nondeterminism; the job does not select full
+determinism), then gaps 0.0132/0.0127/0.0123 and IS ratio 1.000; step times
+61.7-70.9 s and 266.1 s in total against 275.3 s.
 
 ## Native MTP and TurboQuant rollouts
 

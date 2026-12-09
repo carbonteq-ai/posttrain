@@ -33,9 +33,11 @@ their own project.
   reject it without a colocated, sleeping, batch-mode vLLM rollout, with QLoRA,
   with more than one process, or for techniques without a rollout engine.
   `posttrain settings suggest` sizes the KV cache against the offloaded
-  remainder (`--trainer-offload` for ad-hoc use). Qualified on an 8 GB card
-  with Qwen3.5-0.8B LoRA GRPO: a 6.1x larger KV cache at the same step time,
-  grad norms and sampler-trainer log-prob gap as the resident trainer.
+  remainder (`--trainer-offload` for ad-hoc use). Copies are bucketed per
+  dtype on a dedicated CUDA stream and overlap vLLM's weights wake; restoring
+  blocks the host about 10 ms. Qualified on an 8 GB card with Qwen3.5-0.8B
+  LoRA GRPO: a 6.1x larger KV cache at the same step time, grad norms and
+  sampler-trainer log-prob gap as the resident trainer.
 - DFlash speculative rollouts in the TRL GRPO path, with a drafter pinned by
   repository and full commit (as for DSpark); serve requires a draft model for
   DFlash too. Qualified with LFM2.5-1.2B on an 8 GB card: two updates with

@@ -38,6 +38,9 @@ KV budget (`kv_cache_memory_bytes` or `gpu_memory_utilization`) can then be rais
   `qwen08b_gsm8k_trl_grpo_offload_{off,on}_8gb.yaml`, gates `trl-grpo-parameter-offload-off-8gb` and
   `trl-grpo-parameter-offload-8gb`; commit `48806378`.
 - [x] (2026-12-09) TRL docs section (`docs/tooling/trl/README.md`) and CHANGELOG 0.5.0 entry.
+- [x] (2026-12-09) Bucketed copies on a dedicated CUDA stream, overlapped with vLLM's weights wake (user request);
+  before/after benchmark and offload-on rerun `665e6c73` (numbers in Outcomes). Two CUDA tests
+  (`packages/train/tests/test_trl_parameter_offload_cuda.py`, marker `gpu`) pass on the 8 GB card.
 - [x] (2026-12-09) GPU qualification on the local 8 GB card, published 0.5.0 TRL kind (TRL 1.20.0.dev3): off run
   `eec94050`, on run `3a8155bf`; both four updates, succeeded (numbers in Outcomes).
 
@@ -55,6 +58,15 @@ KV budget (`kv_cache_memory_bytes` or `gpu_memory_utilization`) can then be rais
   `.to` operation"), and a 4-bit base's `Params4bit` carry a separate quantization state.
 
 ## Decision Log
+
+- Decision: Bucket copies per (device, dtype) into one flat pinned host buffer and, after the first restore, one flat
+  device allocation (parameters become 256-byte-aligned views), and run them on a dedicated stream: the weights wake
+  starts device-to-host copies, the KV-cache wake waits and swaps (re-copying tensors whose `_version` changed), and
+  restore makes the compute stream wait instead of the host. Per-tensor copies remain the fallback without CUDA streams.
+  Rationale: the user asked for these optimizations. Measured, the slot's PCIe ceiling (11.4/12.2 GB/s) was already
+  nearly reached tensor by tensor, so the gain is overlap and fewer launches, not bandwidth. Layer-by-layer prefetch
+  into the forward pass was not added (too invasive), and asynchronous RL is out of scope (user).
+  Date/Author: 2026-12-09 / Claude.
 
 - Decision: Reuse `TrainingRuntime.parameter_offload` / `optimizer_offload` (already used by veRL) rather than a TRL
   backend option. No product-baseline change: the keys already mean "keep parameters / optimizer state off the
@@ -91,6 +103,15 @@ the sampler-trainer mean log-prob gap 0.0196/0.0126/0.0113/0.0123 off and 0.0182
 importance-sampling ratio 1.000 in both, so the restored trainer scores tokens exactly as a resident one (rollouts
 differ between arms because vLLM sampling depends on KV size and scheduling, so per-step losses differ by sampling
 noise). Offload costs about 0.2 s each way per rollout call for this model (1.46 GiB at PCIe speed).
+
+Copy optimizations (2026-12-09, same card, 1.46 GiB). Before: per-tensor offload 0.189 s and restore 0.138 s, both
+blocking. After: an offload not overlapped is still 0.190 s (single DMA per dtype at the slot's 11.4 GB/s plus 46 ms of
+`empty_cache`); begun at the weights wake it blocks 0.05-0.10 s; restore blocks 0.010 s while its 0.131 s copy
+(12.0 GB/s) completes behind the trainer's host work. Every benchmark cycle restored parameters and AdamW state
+bit-identically and the next step's loss matched. The offload-on rerun with these copies (`665e6c73`) reproduced the
+first update exactly (rollouts, loss 0.000757, sampler-trainer gap 0.01824) with grad norm 4.278 against 4.312 (bf16
+backward nondeterminism; full determinism is not selected), then stayed in the same band (gaps 0.0132/0.0127/0.0123,
+IS ratio 1.000), with step times 61.7-70.9 s and 266.1 s in total against 275.3 s.
 
 Remaining: asynchronous `rollout_execution` (its `AsyncLLM` is private to the fork's session) and QLoRA are rejected;
 the 4B self-distillation run on the RTX PRO 6000 has not been run with offload yet. Both runs logged a CUDA
