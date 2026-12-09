@@ -59,6 +59,9 @@ text is added to `05-apis.md` in the same commit as the code. The environment-on
 - [x] (2026-12-09) `train/rl/length_bonus/*` metrics, `05-apis.md` amendment, CHANGELOG.
 - [x] (2026-12-09) Validation ladder (worktree synced with `--extra verifiers --extra trl`): ruff, format, pyright 0
   errors, lint-imports 9 kept, `git diff --check`, pytest 2881 passed / 91 skipped.
+- [x] (2026-12-10) Ported onto v0.5.0 (`4516b58f`) as branch `claude/grpo-length-bonus-0.5.0`; only `CHANGELOG.md`
+  conflicted (entry moved under Unreleased above the 0.5.0 section). Tests: group rewards + jobs 85 passed / 1
+  skipped; `packages/train` 1258 passed / 77 skipped; ruff, pyright 0 errors, lint-imports 9 kept, diff check clean.
 - [ ] AutomationBench project wiring and the 4B run (project repository `automationbench-posttrain`).
 
 ## Surprises & Discoveries
@@ -67,6 +70,17 @@ text is added to `05-apis.md` in the same commit as the code. The environment-on
   2,048 tokens) cut the mean reward by only about 0.002, because the 4B model thinks about 1.4k tokens per turn. A
   fixed budget barely fires; a group-relative comparison does not need one.
   Evidence: workstation `sd-ablations-v3/ablation-18/online/round-{1,2,3}/grpo.json`, `mean_length_excess` 0.012-0.014.
+
+- Observation: on v0.5.0 the colocated `request_mode: async` TRL GRPO path applies the bonus in
+  `backends/trl/policy_rollouts.py` `rollout_function.<run_rollouts>`: collection goes through
+  `TrlAsyncCollectionRuntime.collect` -> `VerifiersEnvironmentRolloutBridge.project_native_episode` -> `_project` (which attaches
+  projected `reward_evidence`), then `grpo_algorithm_rewards` shapes the batch. With `policy_updates` selected
+  (resolved engine) the same function runs in `update_credit.ScalarGroupCreditEstimator`.
+  `integrations/verifiers_async_groups.VerifiersAsyncGroupProducer` also calls it, but no host constructs it and it
+  requires `advantage_scaling: group`, which the bonus rejects.
+- Observation: the outcome reward is a linear weighted sum, so "partial credit only when no harm" is not expressible;
+  the harm cap is expressible only through the environment's own debit cap (AutomationBench
+  `turn_rewards.manifest_harm_penalty` / `manifest_harm_cap`, read as a `turn_sum` of `manifest_harm_debit`).
 
 ## Decision Log
 
