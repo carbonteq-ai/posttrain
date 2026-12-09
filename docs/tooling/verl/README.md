@@ -34,8 +34,25 @@ regression passes on the RTX 3070 Ti and the RTX PRO 6000; a two-step
 Qwen3.5-0.8B LoRA GRPO run (FSDP2, SDPA, vLLM rollout, adapter sync, step-2
 checkpoint) completes on the RTX PRO 6000 with pg_loss -0.163/-0.137,
 grad_norm 2.81/2.85 and actor-rollout probability correlation
-0.99971/0.99956. The release-level kind smoke and qualification run in the
-`online-rl-verl-py313` image are recorded below once they complete.
+0.99971/0.99956.
+
+Published kind image `online-rl-verl-py313`
+(`sha256:dab82a532cc5a37303b8a43a795ca403e3b150d4b549baabfa012bbbc9200428`):
+the release gate passes with its real Docker/Bake import smoke. In-image
+qualification (2026-12-09, run `b0f4db15-ac82-4c01-ae7e-def5b7a4f4e8`,
+local Docker on the RTX 3070 Ti 8 GB, Posttrain `075a80d9`) completed the
+bounded two-step Qwen3.5-0.8B LoRA GRPO job on GSM8K through `posttrain job
+run`: vLLM 0.35 engine start, adapter weight sync, rollouts, two updates and
+published summary, retention and model artifacts. Policy loss -0.113/-0.023,
+grad norm 2.14/0.10, entropy 0.67/0.48, clip fraction 0/0, reward mean
+0.25/0.25. The run view flags incomplete rollout-policy correction evidence
+and completion truncation above the five-percent promotion guard (384-token
+completions), so it qualifies the runtime, not learning. It uses
+`training/qwen3.5-0.8b-verl-grpo-capsule-lora-8gb@2`: the 24 GB `@6` binding
+with a 256 MB weight-sync bucket (the 2 GiB default ran out of memory) and
+FSDP parameter and optimizer offload (`@1` ran out of memory in the actor
+backward). The 24 GB-plus `@6` run on the RTX PRO 6000 is still open: its
+first attempt failed at vLLM engine start while another job held the GPU.
 
 ## 0.9.0.post9 (previous)
 
