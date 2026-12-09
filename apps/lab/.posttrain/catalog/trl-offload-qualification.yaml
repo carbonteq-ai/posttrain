@@ -35,7 +35,7 @@ training:
   training/qwen3.5-0.8b-trl-grpo-offload-off-8gb@1: &trl_offload_training
     selection_type: training-binding
     revision: "1"
-    backend: trl@1.20.0.dev2
+    backend: trl@1.20.0.dev3
     renderer:
       id: qwen3.5-off-v1
       model_family: qwen3.5
