@@ -1,18 +1,28 @@
 # TRL
 
-Selected for 0.5.0: `1.20.0.dev2`, published as
-[carbonteq-v1.20.0.dev2](https://github.com/carbonteq-ai/trl/releases/tag/carbonteq-v1.20.0.dev2) at commit
-`ef3e0375830867a51433d29a1a7cfe6b760fb9f4` (branch `codex/carbonteq-v1.20-sdpo`), on `1.20.0.dev1` (`6acc3e16`,
-upstream main `b1e22ad6` merged into post15). Retained wheel SHA-256
-`0a7b6b73f0121185d939a40395150283838166805e08a8f4facb91a6216a75f4`; sdist SHA-256
-`f1a18f28cd1a659855514d155649e825da1a25c9cff423ffdd9462e5b6af4f62`; served by `carbonteq/dev`. Its `vllm` extra pins
-vLLM `carbonteq-v0.35.0.post1`. Over dev1 it adds `trl.experimental.sdpo.MultiTurnSDPOTrainer` (exact-token multi-turn
-self-distillation with an EMA or frozen adapter teacher, round checkpoints) and
+Selected for 0.5.0: `1.20.0.dev3`, published as
+[carbonteq-v1.20.0.dev3](https://github.com/carbonteq-ai/trl/releases/tag/carbonteq-v1.20.0.dev3) at commit
+`d0f6fa306af16626841c1e635e5c710ca1663a71` (branch `codex/carbonteq-v1.20-sdpo`), on `1.20.0.dev2` (`ef3e0375`).
+Retained wheel SHA-256 `9b9ad1178c6f7364084d02583c8fe02031601db72d84071e9eca0307c8e144b6`; sdist SHA-256
+`e4cc5052e3c479b6c0dd320d2eeb3fc9a1852d71218ba2f791db99444e5a2694`; served by `carbonteq/dev`. dev3 fixes the
+colocated actor/sampler parity probe: `score_completion_logprobs` still called `_generate_colocated_waves`, which the
+1.20 port folded into `_generate_colocated`, so every colocated GRPO step with the probe raised `AttributeError`.
+Its `vllm` extra pins vLLM `carbonteq-v0.35.0.post1`. dev2 added `trl.experimental.sdpo.MultiTurnSDPOTrainer`
+(exact-token multi-turn self-distillation with an EMA or frozen adapter teacher, round checkpoints) and
 `trl.generation.lora_hot_swap.LoRARolloutEngine`; Posttrain uses them for `train.self_distill` (plan
 `docs/plan/sdpo-into-trl-fork.md`). TRL 1.20 computes the vLLM importance-sampling ratio inside
-`GRPOTrainer._compute_loss`; the former `_vllm_importance_sampling_ratio` method is gone. `packages/train/pyproject.toml`
-(`trl==1.20.0.dev2`, `[tool.posttrain.trl]`), `uv.lock`, `release/forks.toml`, the job-kind locks, the base catalog
+`GRPOTrainer._compute_loss`; the former `_vllm_importance_sampling_ratio` method is gone.
+`GRPOTrainer._generate_single_turn` takes a required `num_generations` and returns `(completion_ids, logprobs,
+sampling_mask)`; Posttrain's policy gateway asks for one completion per queued turn, and
+`packages/train/tests/test_trl_online_rl.py` checks the installed signature. `packages/train/pyproject.toml`
+(`trl==1.20.0.dev3`, `[tool.posttrain.trl]`), `uv.lock`, `release/forks.toml`, the job-kind locks, the base catalog
 `trl-fork@current` digest and the CI wheel identity select it.
+
+0.5.0 qualification on the RTX 3070 Ti 8 GB (`gsm8k_lfm12b_trl_grpo_2_dflash_qualification_8gb`, run
+`56d53ded`, revision 2): two LFM2.5-1.2B-Thinking LoRA GRPO updates through the TRL path with DFlash rollouts.
+Loss 0.338/0.066, grad norm 0.273/0.056, reward mean 0.375, DFlash acceptance 17.7% (2.24 tokens per draft step)
+with the community drafter `nathanrchn/LFM2.5-1.2B-Instruct-DFlash-v1@dee52da5`. Revision 1 (384 completion tokens)
+ran the same path but every Thinking completion hit the cap, so its rewards and gradients were zero.
 
 Previous selection: `1.12.0.post14`, published as
 [carbonteq-v1.12.0.post14](https://github.com/carbonteq-ai/trl/releases/tag/carbonteq-v1.12.0.post14)
@@ -532,7 +542,10 @@ the same complete `PolicySampling` value reaches the veRL vLLM server request.
 Its entropy metrics also preserve chunked-memory behavior for non-contiguous
 sequence slices, which is required for DPO on large-vocabulary models.
 The fork also exposes colocated vLLM's engine-level speculative configuration
-through `GRPOConfig`. This lets a typed Qwen rollout profile enable native MTP
+through `GRPOConfig`. Posttrain's TRL path accepts `mtp`, `dspark` and (from 0.5.0)
+`dflash`; DSpark and DFlash drafters must name an `owner/repository` and a full
+40-character `revision`, so drafting speed stays reproducible while the target
+still verifies every sampled token. This lets a typed Qwen rollout profile enable native MTP
 without bypassing TRL's weight synchronization, importance-sampling correction,
 or sleep lifecycle. The generic change was merged in
 [`carbonteq-ai/trl#5`](https://github.com/carbonteq-ai/trl/pull/5).

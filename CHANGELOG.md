@@ -25,6 +25,10 @@ their own project.
 - An 8 GB variant of the veRL release qualification
   (`training/qwen3.5-0.8b-verl-grpo-capsule-lora-8gb@2`). It uses a 256 MB
   weight-sync bucket and FSDP parameter and optimizer offload.
+- DFlash speculative rollouts in the TRL GRPO path, with a drafter pinned by
+  repository and full commit (as for DSpark); serve requires a draft model for
+  DFlash too. Qualified with LFM2.5-1.2B on an 8 GB card: two updates with
+  nonzero gradients and 17.7% draft acceptance.
 - The release ledger records the workspace vLLM fork (`vllm-workspace`). It
   cross-checks the serve and train pins, the source archive and the
   precompiled binary wheel against `Dockerfile.vllm`.
@@ -38,7 +42,7 @@ their own project.
   int32 offset overflows in long-context Qwen3.5 prefill. Images install it as
   a Git source over the upstream precompiled wheel, so the lock records
   `0.35.0.post1+precompiled`.
-- TRL fork `1.20.0.dev2` (from `1.12.0.post14`).
+- TRL fork `1.20.0.dev3` (from `1.12.0.post14`).
 - veRL fork `carbonteq-v0.10.0.post1` on torch 2.14 and vLLM v0.35. The veRL
   job kind repins to it, and the adapter selects unfused kernels for veRL 0.10.
 - Verifiers `0.3.2.dev111`, with Trackio `0.31.5.post14.dev36` and renderers
@@ -61,6 +65,14 @@ their own project.
 
 ### Fixed
 
+- TRL GRPO rollouts on TRL 1.20: the policy gateway called
+  `GRPOTrainer._generate_single_turn` with the 1.12 signature, so every
+  episode failed with a 502. It now passes `num_generations` and reads the
+  three-value result.
+- TRL fork `1.20.0.dev3`: the colocated actor/sampler parity probe called a
+  method the 1.20 port had renamed and raised `AttributeError` on every step.
+- Harness failure messages keep their final exception line; they were cut at
+  700 characters from the start.
 - The veRL release gate compares vLLM against the precompiled runtime version
   that the lock records.
 - The async policy gateway tests skip when `aiohttp` is absent. Datasets 5 no
