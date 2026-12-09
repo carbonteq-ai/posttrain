@@ -393,9 +393,10 @@ def test_speculative_and_kv_cache_variants_are_composed_without_relabeling(
     assert all(cell.required_variant == "mtp-turboquant" for cell in config.cells)
 
 
-def test_dspark_requires_a_host_materialized_immutable_draft() -> None:
-    with pytest.raises(ValueError, match="immutable draft model"):
-        VllmSpeculativeConfig(method="dspark", num_speculative_tokens=7)
+@pytest.mark.parametrize(("method", "name"), [("dspark", "DSpark"), ("dflash", "DFlash")])
+def test_drafter_methods_require_a_host_materialized_immutable_draft(method: str, name: str) -> None:
+    with pytest.raises(ValueError, match=f"{name} speculative decoding requires an immutable draft model"):
+        VllmSpeculativeConfig(method=method, num_speculative_tokens=7)
 
 
 def test_speculative_proposer_execution_mode_is_explicit() -> None:

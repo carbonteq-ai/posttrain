@@ -3,6 +3,7 @@ layer_id: posttrain-lab-serving-capacity-v1
 files:
   - algorithm-qualification.yaml
   - current-capsule-qualification.yaml
+  - dflash-qualification.yaml
   - execution-targets.yaml
   - gemma4-qualification.yaml
   - iwopd-sampling-qualification.yaml

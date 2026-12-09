@@ -83,8 +83,8 @@ def vllm_rollout_options(
         method = speculative.get("method")
         if method == "uno":
             raise ValueError("Uno speculative rollout was removed with the vLLM v0.35 fork (Posttrain 0.5.0)")
-        if method not in {"mtp", "dspark"}:
-            raise ValueError("TRL supports only native MTP or DSpark speculative rollout")
+        if method not in {"mtp", "dspark", "dflash"}:
+            raise ValueError("TRL supports only native MTP, DSpark or DFlash speculative rollout")
         count = speculative.get("num_speculative_tokens")
         if not isinstance(count, int) or isinstance(count, bool) or count < 1:
             raise ValueError("TRL speculative num_speculative_tokens must be a positive integer")
@@ -93,7 +93,7 @@ def vllm_rollout_options(
                 raise ValueError(f"model variant {model.id!r} does not declare MTP capability")
             speculative = _resolve_speculative_assistant(model, speculative)
         else:
-            _require_pinned_drafter(speculative)
+            _require_pinned_drafter(speculative, "DSpark" if method == "dspark" else "DFlash")
 
     values: dict[str, Any] = {}
     if engine.get("text_only"):
@@ -168,8 +168,8 @@ def vllm_rollout_options(
     return dict(speculative) if isinstance(speculative, Mapping) else None, values or None
 
 
-def _require_pinned_drafter(speculative: Mapping[str, JsonValue]) -> None:
-    """Require a DSpark drafter named by repository and immutable commit.
+def _require_pinned_drafter(speculative: Mapping[str, JsonValue], name: str) -> None:
+    """Require a DSpark or DFlash drafter named by repository and immutable commit.
 
     The target verifies every drafted token, so the drafter changes speed but
     never the sampled tokens; pinning it keeps that speed reproducible.
@@ -177,9 +177,9 @@ def _require_pinned_drafter(speculative: Mapping[str, JsonValue]) -> None:
     drafter = speculative.get("model")
     revision = speculative.get("revision")
     if not isinstance(drafter, str) or drafter.count("/") != 1:
-        raise ValueError("TRL DSpark speculative rollout requires model as an owner/repository string")
+        raise ValueError(f"TRL {name} speculative rollout requires model as an owner/repository string")
     if not isinstance(revision, str) or _COMMIT_SHA.fullmatch(revision) is None:
-        raise ValueError("TRL DSpark speculative revision must be a full 40-character commit SHA")
+        raise ValueError(f"TRL {name} speculative revision must be a full 40-character commit SHA")
 
 
 def _resolve_speculative_assistant(

@@ -1,0 +1,33 @@
+project_id: posttrain-lab
+work_package_id: train/lfm2.5-1.2b/trl-grpo-2-dflash-qualification-8gb
+stage: train
+description: Two LFM2.5-1.2B LoRA GRPO updates on GSM8K through the TRL path with DFlash speculative rollouts on the local 8 GB GPU (Posttrain 0.5.0, vLLM 0.35 fork, TRL 1.20).
+recipe:
+  type: inline
+  id: recipes/gsm8k-lfm2.5-1.2b-trl-grpo-2-dflash-8gb@1
+  revision: "1"
+  stage: train
+  seats:
+    model: model
+    environment: environment
+    settings: training
+    training: training
+    rollout_inference: inference
+  jobs:
+    - id: grpo
+      kind: train.grpo
+      definition: train/trl-grpo@1
+  expected_artifacts:
+    - trained adapter
+    - native Verifiers trajectories
+    - training summary
+bindings:
+  model: {type: ref, family: model, id: models/lfm2.5-1.2b-thinking@bf16}
+  environment: {type: ref, family: environment, id: gsm8k-grpo-qualification}
+  settings: {type: ref, family: training, id: lfm2.5-1.2b/gsm8k-grpo-2-step-dflash-v1}
+  training: {type: ref, family: training, id: training/lfm2.5-1.2b-trl-grpo-dflash-lora-8gb@1}
+  rollout_inference: {type: ref, family: inference, id: inference/lfm2.5-1.2b-vllm-rollout-dflash-8gb@1}
+enabled_optional_jobs: []
+metadata:
+  question: Does the 0.5.0 TRL GRPO path start vLLM with a pinned DFlash drafter, sync LoRA weights, and complete two updates with speculative-decoding counters?
+  labels: [qualification, grpo, trl, dflash, speculative, lfm2.5, release-0.5.0, 8gb]

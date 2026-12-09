@@ -49,8 +49,9 @@ class VllmSpeculativeConfig:
             raise ValueError("num_speculative_tokens must be positive")
         if self.method == "uno":
             raise ValueError("Uno speculative decoding was removed with the vLLM v0.35 fork (Posttrain 0.5.0)")
-        if self.method == "dspark" and self.draft_model is None:
-            raise ValueError("DSpark speculative decoding requires an immutable draft model")
+        if self.method in {"dspark", "dflash"} and self.draft_model is None:
+            name = "DSpark" if self.method == "dspark" else "DFlash"
+            raise ValueError(f"{name} speculative decoding requires an immutable draft model")
         if self.enforce_eager is not None and not isinstance(self.enforce_eager, bool):
             raise ValueError("speculative enforce_eager must be a boolean")
 

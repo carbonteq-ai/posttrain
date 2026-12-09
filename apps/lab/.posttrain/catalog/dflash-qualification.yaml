@@ -1,0 +1,81 @@
+# DFlash speculative rollout through the TRL GRPO path (Posttrain 0.5.0) on
+# the local 8 GB GPU. LFM2.5-1.2B is the smallest target that has a DFlash
+# drafter: nathanrchn/LFM2.5-1.2B-Instruct-DFlash-v1, a community drafter
+# trained for the Instruct variant (5 Qwen3-architecture layers, block size 16).
+# The target verifies every drafted token, so the Thinking/Instruct mismatch
+# lowers acceptance but not the sampled tokens. The drafter is pinned by commit
+# and runs through vLLM's own DFlash model; its bundled dflash.py is not used.
+# This qualifies the runtime path (engine start, LoRA weight sync with a
+# drafter, rollouts, updates, speculative counters), not speed or learning.
+training:
+  lfm2.5-1.2b/gsm8k-grpo-2-step-dflash-v1:
+    selection_type: grpo-settings
+    revision: "1"
+    loop:
+      max_steps: 2
+      max_length: 640
+      per_device_batch_size: 1
+      gradient_accumulation_steps: 8
+      learning_rate: 0.00004
+      lr_scheduler_type: constant
+      logging_steps: 1
+      checkpoint_steps: 0
+      checkpoint_limit: 1
+      gradient_checkpointing: true
+      seed: 1729
+    num_prompts_per_step: 2
+    num_generations: 4
+    max_prompt_length: 256
+    max_completion_length: 384
+    beta: 0.005
+    shuffle_prompts: true
+  training/lfm2.5-1.2b-trl-grpo-dflash-lora-8gb@1:
+    selection_type: training-binding
+    revision: "1"
+    backend: trl@1.20.0.dev2
+    renderer:
+      id: lfm2.5-native-v1
+      model_family: lfm2.5
+      implementation: default
+      reasoning_mode: native
+    update: {kind: lora, rank: 8, alpha: 16, target_modules: all-linear}
+    target: targets/local-cuda-8gb
+    parallelism: {sequence_length_divisor: 2}
+    runtime: {global_batch_size: 8, devices_per_node: 1, timeout_seconds: 3600}
+    backend_options:
+      use_liger_kernel: false
+      training_precision: bf16
+      dependency_lock: trl-fork@current
+
+inference:
+  inference/lfm2.5-1.2b-vllm-rollout-dflash-8gb@1:
+    revision: "1"
+    model: models/lfm2.5-1.2b-thinking@bf16
+    backend: vllm@0.35.0.post1
+    renderer: lfm2.5-tools@1
+    engine:
+      mode: colocate
+      sleep_during_optimization: true
+      gpu_memory_utilization: 0.37
+      tensor_parallel_size: 1
+      max_model_len: 768
+      max_num_seqs: 8
+      max_num_batched_tokens: 4096
+      kv_cache_memory_bytes: 536870912
+      weight_sync_mode: lora
+      enforce_eager: false
+      enable_chunked_prefill: true
+      enable_prefix_caching: true
+      text_only: true
+      skip_mm_profiling: true
+      speculative_config:
+        method: dflash
+        model: nathanrchn/LFM2.5-1.2B-Instruct-DFlash-v1
+        revision: dee52da5ea67607ede76a906f6e30118f21aa036
+        num_speculative_tokens: 7
+    sampling:
+      max_tokens: 384
+      temperature: 1.0
+      top_p: 1.0
+    target: targets/local-cuda-rollout-8gb
+    purpose: [rollout]
