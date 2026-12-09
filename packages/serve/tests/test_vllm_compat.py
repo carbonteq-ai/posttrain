@@ -49,7 +49,7 @@ class VllmCompatibilityTest(unittest.TestCase):
             import torch
             from vllm.v1.kv_cache_interface import (  # pyright: ignore[reportMissingImports]
                 KVQuantMode,
-                TQFullAttentionSpec,
+                TQFullAttentionSpec,  # pyright: ignore[reportAttributeAccessIssue]
                 get_kv_quant_mode,
             )
             from vllm.v1.worker.gpu_model_runner import (  # pyright: ignore[reportMissingImports]

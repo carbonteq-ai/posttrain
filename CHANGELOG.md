@@ -9,6 +9,92 @@ Series overviews: [v0.4 release notes](docs/releases/v0.4.md) and
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-09
+
+A stack refresh to torch 2.14, vLLM v0.35, TRL 1.20 and veRL 0.10. It adds a
+multi-turn self-distillation (SDPO) job. AutomationBench experiments move to
+their own project.
+
+### Added
+
+- `train.self_distill`: multi-turn SDPO through the TRL fork's
+  `MultiTurnSDPOTrainer`. Teacher-context providers receive the native trace
+  and the decoded action text of chain segments. The base catalog carries a
+  Qwen3.5-0.8B self-distillation smoke selection
+  (`qwen3.5-0.8b/self-distill-smoke-v1`).
+- An 8 GB variant of the veRL release qualification
+  (`training/qwen3.5-0.8b-verl-grpo-capsule-lora-8gb@2`). It uses a 256 MB
+  weight-sync bucket and FSDP parameter and optimizer offload.
+- TRL trainer parameter offload: `runtime.parameter_offload` and
+  `runtime.optimizer_offload` (the keys veRL already uses) move a GRPO-family
+  or self-distillation trainer's parameters and optimizer state to CPU while
+  its colocated vLLM engine holds the KV cache, and back when the engine
+  sleeps, so the rollout KV budget can grow by the freed memory. Requests
+  reject it without a colocated, sleeping, batch-mode vLLM rollout, with QLoRA,
+  with more than one process, or for techniques without a rollout engine.
+  `posttrain settings suggest` sizes the KV cache against the offloaded
+  remainder (`--trainer-offload` for ad-hoc use). Copies are bucketed per
+  dtype on a dedicated CUDA stream and overlap vLLM's weights wake; restoring
+  blocks the host about 10 ms. Qualified on an 8 GB card with Qwen3.5-0.8B
+  LoRA GRPO: a 6.1x larger KV cache at the same step time, grad norms and
+  sampler-trainer log-prob gap as the resident trainer.
+- DFlash speculative rollouts in the TRL GRPO path, with a drafter pinned by
+  repository and full commit (as for DSpark); serve requires a draft model for
+  DFlash too. Qualified with LFM2.5-1.2B on an 8 GB card: two updates with
+  nonzero gradients and 17.7% draft acceptance.
+- The release ledger records the workspace vLLM fork (`vllm-workspace`). It
+  cross-checks the serve and train pins, the source archive and the
+  precompiled binary wheel against `Dockerfile.vllm`.
+
+### Changed
+
+- torch 2.14 across the runtime images. The causal-conv1d wheel is rebuilt as
+  `1.7.0+cu130torch2.14`.
+- vLLM fork `carbonteq-v0.35.0.post1` (from `0.29.1.dev4`). It brings faster
+  DFlash speculative decoding and Qwen3.5 Gated-DeltaNet kernels, and fixes
+  int32 offset overflows in long-context Qwen3.5 prefill. Images install it as
+  a Git source over the upstream precompiled wheel, so the lock records
+  `0.35.0.post1+precompiled`.
+- TRL fork `1.20.0.dev3` (from `1.12.0.post14`).
+- veRL fork `carbonteq-v0.10.0.post1` on torch 2.14 and vLLM v0.35. The veRL
+  job kind repins to it, and the adapter selects unfused kernels for veRL 0.10.
+- Verifiers `0.3.2.dev111`, with Trackio `0.31.5.post14.dev36` and renderers
+  `0.1.12.post1.dev4` fork builds for vLLM v0.35.
+- Environments `verifiers-environments@494b9122`. Every package selects
+  Verifiers `b735637e`: `automationbench-v1` 0.5.2, `gsm8k-v1` 0.3.3, the
+  others 0.1.3. Packages accept datasets 5. Older environment commits pinned
+  an earlier Verifiers, so jobs failed to pack with "conflicting URLs for
+  package verifiers".
+- The settings advisor judges vLLM rules by the runtime that actually runs.
+- The runtime images are republished for 0.5.0, including the veRL
+  `online-rl-verl-py313` kind.
+
+### Removed
+
+- AutomationBench experiments, gates, work packages and remaining code. They
+  now live in the separate `automationbench-posttrain` project. The base
+  catalog keeps the AutomationBench environment and inference selections as
+  examples.
+
+### Fixed
+
+- The CLI runs on Typer 0.29, which removed `Option(click_type=...)`: a fresh
+  install resolved Typer 0.29 and every command failed to start. Fixed option
+  choices (`--template`, `--mode`, `--format`, `--default-provider`) are
+  `Literal` types, which Typer 0.25 through 0.29 validate and list the same way.
+- TRL GRPO rollouts on TRL 1.20: the policy gateway called
+  `GRPOTrainer._generate_single_turn` with the 1.12 signature, so every
+  episode failed with a 502. It now passes `num_generations` and reads the
+  three-value result.
+- TRL fork `1.20.0.dev3`: the colocated actor/sampler parity probe called a
+  method the 1.20 port had renamed and raised `AttributeError` on every step.
+- Harness failure messages keep their final exception line; they were cut at
+  700 characters from the start.
+- The veRL release gate compares vLLM against the precompiled runtime version
+  that the lock records.
+- The async policy gateway tests skip when `aiohttp` is absent. Datasets 5 no
+  longer installs it transitively. The `trl-vllm` extra declares it.
+
 ## 0.4.16 - 2026-10-08
 
 A release that installs outside CarbonTeq's network, AutomationBench

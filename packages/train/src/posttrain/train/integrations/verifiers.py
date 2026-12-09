@@ -68,7 +68,7 @@ from .native_records import (
     native_record as _native_record,
 )
 
-type OnlineRLTechnique = Literal["grpo", "dapo", "olmo3", "sampo", "gdpo", "capo", "distill"]
+type OnlineRLTechnique = Literal["grpo", "dapo", "olmo3", "sampo", "gdpo", "capo", "distill", "self_distill"]
 
 
 class VerifiersRolloutFailure(PartialRolloutBatchError):
@@ -139,7 +139,11 @@ def _native_failure_detail(episode: Any) -> str | None:
     error_type = str(getattr(error, "type", type(error).__name__))
     message = " ".join(str(getattr(error, "message", error)).split())
     detail = f"{error_type}: {message}" if message else error_type
-    return detail[:700]
+    if len(detail) <= 700:
+        return detail
+    # Harness failures end with the raised exception, so keep the head (the
+    # error type) and the tail rather than cutting the exception off.
+    return f"{detail[:200]} ... {detail[-495:]}"
 
 
 def _apply_verifiers_runtime_compatibility() -> None:
@@ -411,7 +415,9 @@ def _apply_training_parameters(
         timeout = limits.setdefault("timeout", {})
         if isinstance(timeout, dict):
             timeout["rollout"] = float(rollout_timeout)
-    if environment.source.package != "automationbench-v1":
+    # Taskset selection parameters: `domains` narrows the taskset and the task
+    # options configure each task. They apply only when the selection names them.
+    if "domains" not in parameters and not any(key in parameters for key in _TASKSET_TASK_PARAMETERS):
         return
     taskset = payload.setdefault("taskset", {})
     if not isinstance(taskset, dict):
@@ -421,11 +427,14 @@ def _apply_training_parameters(
         taskset["domains"] = list(domains)
     task = taskset.setdefault("task", {})
     if not isinstance(task, dict):
-        raise TypeError("AutomationBench task config must be an object")
-    for key in ("toolset", "search_top_k"):
+        raise TypeError("Verifiers taskset task config must be an object")
+    for key in _TASKSET_TASK_PARAMETERS:
         value = parameters.get(key)
         if isinstance(value, str | int) and not isinstance(value, bool):
             task[key] = value
+
+
+_TASKSET_TASK_PARAMETERS = ("toolset", "search_top_k")
 
 
 def _sampling_seed(environment: VerifiersEnvironmentSelection) -> int:
@@ -1851,8 +1860,8 @@ _SAMPLE_IDENTIFIER = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4
 def _observation_bundle_key(observations: Sequence[Mapping[str, JsonValue]]) -> str:
     """Hash the complete ordered observation bundle preceding an assistant action.
 
-    Transport tool-call IDs and minted UUIDs retain the existing AutomationBench
-    normalization. Repeated observations remain a proxy for state equality;
+    Transport tool-call IDs and minted UUIDs are left out of the key, so
+    identical observations hash alike. Repeated observations remain a proxy for state equality;
     the prefix versions this changed grouping contract for retained native rows.
     """
 

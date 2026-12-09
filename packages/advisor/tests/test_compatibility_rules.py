@@ -2,8 +2,8 @@
 
 from typing import Any
 
-from posttrain.advisor import rule_findings
-from posttrain.advisor.compatibility import backend_version
+from posttrain.advisor import compatibility, rule_findings
+from posttrain.advisor.compatibility import backend_version, effective_backend_version
 
 
 def _served(family: str, repo: str, *, mtp: bool | None = None) -> dict[str, Any]:
@@ -28,9 +28,42 @@ def test_backend_versions_order_dev_builds_before_releases() -> None:
     assert backend_version("vllm@0.29.1.dev3") == (0, 29, 1, 3)
     assert backend_version("vllm@0.25.1") < backend_version("vllm@0.29.1.dev3")  # type: ignore[operator]
     assert backend_version("vllm@62f6de733d7ae63b759329993bc209e67afdf431") is None
+    assert backend_version("vllm@0.35.0") < backend_version("vllm@0.35.0.post1")  # type: ignore[operator]
+    assert backend_version("vllm@0.35.0.post1+precompiled") == (0, 35, 0, 10_001)
 
 
-def test_old_runtime_misses_hybrid_prefix_reuse_for_multi_turn_episodes(snap) -> None:
+def test_runtime_version_matches_the_packaged_vllm_fork() -> None:
+    import tomllib
+    from pathlib import Path
+
+    serve = Path(__file__).resolve().parents[2] / "serve" / "pyproject.toml"
+    packaged = tomllib.loads(serve.read_text())["tool"]["posttrain"]["vllm"]["version"]
+    assert compatibility.RUNTIME_VLLM_LABEL == f"vllm@{packaged}"
+    assert compatibility.RUNTIME_VLLM_VERSION == backend_version(compatibility.RUNTIME_VLLM_LABEL)
+
+
+def test_stale_labels_are_checked_against_the_runtime_that_runs(snap) -> None:
+    assert effective_backend_version("vllm@0.25.1") == compatibility.RUNTIME_VLLM_VERSION
+    assert effective_backend_version("vllm@62f6de733d7ae63b759329993bc209e67afdf431") == (
+        compatibility.RUNTIME_VLLM_VERSION
+    )
+    seat = _seat(
+        snap,
+        {"enable_prefix_caching": True, "max_num_seqs": 32, "batch_invariant": True},
+        backend="vllm@0.25.1",
+        model=_served("lfm2.5", "LiquidAI/LFM2.5-2.6B"),
+    )
+    codes = _codes({"environment": snap.environment(), "evaluation_inference": seat})
+    assert codes["VLLM_BACKEND_LABEL_STALE"] == "info"
+    assert "VLLM_HYBRID_CONTINUATION_REUSE_MISSING" not in codes
+    assert "BATCH_INVARIANCE_UNTUNED_RUNTIME" not in codes
+    current = _seat(snap, {"enable_prefix_caching": True}, backend=compatibility.RUNTIME_VLLM_LABEL)
+    assert "VLLM_BACKEND_LABEL_STALE" not in _codes({"evaluation_inference": current})
+
+
+def test_old_runtime_misses_hybrid_prefix_reuse_for_multi_turn_episodes(snap, monkeypatch) -> None:
+    # Analyse the recorded labels as they ran (historical selections).
+    monkeypatch.setattr(compatibility, "RUNTIME_VLLM_VERSION", None)
     lfm = _served("lfm2.5", "LiquidAI/LFM2.5-2.6B")
     seat = _seat(
         snap,
@@ -44,7 +77,9 @@ def test_old_runtime_misses_hybrid_prefix_reuse_for_multi_turn_episodes(snap) ->
     assert "VLLM_HYBRID_CONTINUATION_REUSE_MISSING" not in _codes({"evaluation_inference": seat})
 
 
-def test_evaluations_without_batch_invariance_warn_and_invariance_needs_the_tuned_runtime(snap) -> None:
+def test_evaluations_without_batch_invariance_warn_and_invariance_needs_the_tuned_runtime(snap, monkeypatch) -> None:
+    # Analyse the recorded labels as they ran (historical selections).
+    monkeypatch.setattr(compatibility, "RUNTIME_VLLM_VERSION", None)
     base = {"enable_prefix_caching": True, "max_num_seqs": 20}
     assert _codes({"evaluation_inference": _seat(snap, base)})["BATCH_INVARIANCE_OFF_FOR_EVALUATION"] == "warning"
     invariant = {**base, "batch_invariant": True}
@@ -57,6 +92,23 @@ def test_evaluations_without_batch_invariance_warn_and_invariance_needs_the_tune
     )
     fa4 = _codes({"evaluation_inference": _seat(snap, {**invariant, "attention_backend_priority": ["SM120_FA4"]})})
     assert fa4["BATCH_INVARIANCE_WITH_SM120_FA4"] == "error"
+
+
+def test_v035_fork_makes_sm120_fa4_invariant_and_recommends_it(snap, monkeypatch) -> None:
+    # Analyse the recorded labels as they ran (historical selections).
+    monkeypatch.setattr(compatibility, "RUNTIME_VLLM_VERSION", None)
+    invariant = {"enable_prefix_caching": True, "max_num_seqs": 20, "batch_invariant": True}
+    qwen = _served("qwen3.5", "Qwen/Qwen3.5-4B", mtp=True)
+    fa4 = {**invariant, "attention_backend_priority": ["SM120_FA4"]}
+    sm120 = {"execution_targets": snap.targets()}
+    codes = _codes({**sm120, "evaluation_inference": _seat(snap, fa4, backend="vllm@0.35.0.dev1", model=qwen)})
+    assert "BATCH_INVARIANCE_WITH_SM120_FA4" not in codes
+    assert "BATCH_INVARIANCE_UNVALIDATED_ARCH" not in codes  # Qwen3.5 + prefix caching is validated
+    assert "BATCH_INVARIANCE_ATTENTION_BACKEND" not in codes
+    default = _codes({**sm120, "evaluation_inference": _seat(snap, invariant, backend="vllm@0.35.0.dev1", model=qwen)})
+    assert default["BATCH_INVARIANCE_ATTENTION_BACKEND"] == "recommendation"
+    old = _codes({"evaluation_inference": _seat(snap, invariant, model=qwen)})
+    assert old["BATCH_INVARIANCE_UNVALIDATED_ARCH"] == "warning"
 
 
 def test_models_with_qualified_drafters_warn_when_speculation_is_off(snap) -> None:
@@ -138,6 +190,34 @@ def test_verl_overrides_are_reported(snap) -> None:
     # The worker honours an explicit choice, so only an omitted key is reported.
     explicit = _seat(snap, {"enable_prefix_caching": True}, purpose=("rollout",))
     assert "VERL_PREFIX_CACHING_OFF_BY_DEFAULT" not in _codes({"training": training, "rollout_inference": explicit})
+
+
+def test_verl_hydra_overrides_that_shadow_selections_warn(snap) -> None:
+    training = snap.training()
+    training["resolved"]["backend"] = "verl@0.10.0.post1"
+    training["resolved"]["backend_options"] = {
+        "hydra_overrides": [
+            "actor_rollout_ref.rollout.gpu_memory_utilization=0.55",
+            "+actor_rollout_ref.rollout.enable_sleep_mode=true",
+            "actor_rollout_ref.model.use_fused_kernels=true",
+            "actor_rollout_ref.actor.strategy=fsdp2",
+            "actor_rollout_ref.model.use_fused_kernels=false",
+        ]
+    }
+    issues = [
+        issue
+        for issue in rule_findings({"training": training})
+        if issue.code == "VERL_HYDRA_OVERRIDE_SHADOWS_SELECTION"
+    ]
+    assert [issue.severity for issue in issues] == ["warning"] * 3
+    assert "gpu_memory_utilization" in issues[0].message and "fused kernels" in issues[2].message
+
+
+def test_trl_no_op_options_warn(snap) -> None:
+    training = snap.training()
+    training["resolved"]["backend_options"] = {"logits_chunk_size": 128}
+    assert _codes({"training": training})["TRL_OPTION_NO_OP"] == "warning"
+    assert "TRL_OPTION_NO_OP" not in _codes({"training": snap.training()})
 
 
 def test_acknowledged_compatibility_findings_become_information(snap) -> None:

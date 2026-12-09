@@ -17,6 +17,7 @@ from .profiles import (
     GRPOSettings,
     OnPolicyDistillationSettings,
     SAMPOSettings,
+    SelfDistillationSettings,
     SFTSettings,
     TrainingLoop,
 )
@@ -41,6 +42,7 @@ class SFTRequest:
 
     def __post_init__(self) -> None:
         _validate_training(self.model, self.settings.loop, self.training, None)
+        _validate_trainer_offload("SFT", self.training, None)
         has_schedule = self.settings.validation is not None
         has_data = self.validation_data is not None
         if has_schedule != has_data:
@@ -57,6 +59,7 @@ class DPORequest:
 
     def __post_init__(self) -> None:
         _validate_training(self.model, self.settings.loop, self.training, None)
+        _validate_trainer_offload("DPO", self.training, None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,6 +190,7 @@ def _validate_online_rl(
     if "rollout" not in inference.purpose:
         raise ValueError(f"{technique} inference binding must declare the rollout purpose")
     _validate_training(policy, settings.loop, training, quantization)
+    _validate_trainer_offload(technique, training, inference, batch_requests=True)
     sequence_length = settings.max_prompt_length + settings.max_completion_length
     _validate_sequence_length(sequence_length, training)
     engine_limit = inference.engine.get("max_model_len")
@@ -328,6 +332,7 @@ class OnPolicyDistillationRequest:
         if student_fingerprint != teacher_fingerprint:
             raise ValueError("distillation requires identical student and teacher token-id mappings")
         _validate_training(self.student, self.settings.loop, self.training, self.quantization)
+        _validate_trainer_offload("on-policy distillation", self.training, None)
         sequence_length = self.settings.max_prompt_length + self.settings.max_completion_length
         _validate_sequence_length(sequence_length, self.training)
         for role, binding in (
@@ -347,6 +352,47 @@ class OnPolicyDistillationRequest:
             raise ValueError("distillation rollout quantization must reference the selected quantization plan")
 
 
+@dataclass(frozen=True, slots=True)
+class SelfDistillationRequest:
+    """Round-based multi-turn self-distillation: the teacher is an adapter of the policy itself.
+
+    There is no separate teacher model or teacher-scoring binding: the teacher is an EMA (or the frozen start)
+    LoRA adapter of ``policy`` that re-reads the policy's own exact tokens under a privileged context.
+    """
+
+    policy: ModelVariant
+    bridge: EnvironmentRolloutBridge
+    settings: SelfDistillationSettings
+    environment: EnvironmentSelection
+    training: TrainingBinding
+    inference: InferenceBinding
+    quantization: QuantizationPlan | None = None
+    resume_from: LocalArtifactRef | None = None
+
+    def __post_init__(self) -> None:
+        technique = "self-distillation"
+        if not self.bridge.dataset.examples:
+            raise ValueError(f"{technique} requires at least one rollout example")
+        if self.inference.model.id != self.policy.id:
+            raise ValueError(f"{technique} inference binding must select the policy model variant")
+        if self.inference.renderer != self.policy.renderer_contract:
+            raise ValueError(f"{technique} inference renderer is incompatible with the policy model")
+        if "rollout" not in self.inference.purpose:
+            raise ValueError(f"{technique} inference binding must declare the rollout purpose")
+        if self.training.update.kind not in {"lora", "qlora"}:
+            raise ValueError(f"{technique} keeps its teacher as a second LoRA adapter and requires a LoRA update")
+        _validate_training(self.policy, self.settings.loop, self.training, self.quantization)
+        sequence_length = self.settings.max_prompt_length + self.settings.max_completion_length
+        _validate_sequence_length(sequence_length, self.training)
+        _validate_rollout_max_tokens(self.inference, self.settings.max_completion_length)
+        if self.training.target.placement.get("world_size", 1) != 1:
+            raise ValueError(f"{technique} is qualified on a single device")
+        _validate_trainer_offload(technique, self.training, self.inference, batch_requests=False)
+        plan_id = self.inference.engine.get("quantization_plan_id")
+        if plan_id is not None and (self.quantization is None or plan_id != self.quantization.id):
+            raise ValueError("rollout quantization mode must reference the selected quantization plan")
+
+
 def _validate_training(
     model: ModelVariant,
     loop: TrainingLoop,
@@ -363,6 +409,44 @@ def _validate_training(
     available = training.target.placement.get("world_size", 1)
     if isinstance(available, int) and training.parallelism.required_devices > available:
         raise ValueError("training parallelism does not fit the selected execution target")
+
+
+def _validate_trainer_offload(
+    technique: str,
+    training: TrainingBinding,
+    rollout: InferenceBinding | None,
+    *,
+    batch_requests: bool = True,
+) -> None:
+    """Admit TRL ``runtime.parameter_offload`` / ``optimizer_offload`` only where the trainer can step aside.
+
+    The TRL trainer moves to CPU while its colocated vLLM engine holds the KV cache and returns when the engine
+    sleeps, so the selection needs such an engine. Other backends own their offload (veRL's FSDP offload).
+    """
+
+    runtime = training.runtime
+    if not (runtime.parameter_offload or runtime.optimizer_offload) or training.backend.split("@", 1)[0] != "trl":
+        return
+    prefix = f"TRL {technique} runtime.parameter_offload/optimizer_offload"
+    if rollout is None:
+        raise ValueError(
+            f"{prefix} needs a colocated vLLM rollout engine to step aside for, and this technique has none"
+        )
+    engine = rollout.engine
+    if rollout.backend.split("@", 1)[0] != "vllm" or engine.get("mode", "colocate") != "colocate":
+        raise ValueError(f"{prefix} requires a colocated vLLM rollout engine (mode: colocate)")
+    if batch_requests and engine.get("sleep_during_optimization") is not True:
+        raise ValueError(
+            f"{prefix} requires sleep_during_optimization: true; the trainer returns to the GPU when the engine sleeps"
+        )
+    if batch_requests and engine.get("request_mode", "batch") != "batch":
+        raise ValueError(f"{prefix} supports batch request mode only, not asynchronous rollout_execution")
+    if training.update.kind == "qlora":
+        raise ValueError(f"{prefix} does not support QLoRA: bitsandbytes 4-bit parameters cannot be moved to CPU")
+    devices = runtime.nodes * (runtime.devices_per_node or 1)
+    world_size = training.target.placement.get("world_size", 1)
+    if devices != 1 or world_size != 1 or engine.get("tensor_parallel_size", 1) != 1:
+        raise ValueError(f"{prefix} is qualified for one trainer process and rollout tensor-parallel size 1")
 
 
 def _validate_sequence_length(length: int, training: TrainingBinding) -> None:
@@ -385,5 +469,6 @@ __all__ = [
     "GRPORequest",
     "OnPolicyDistillationRequest",
     "SAMPORequest",
+    "SelfDistillationRequest",
     "SFTRequest",
 ]

@@ -1,4 +1,4 @@
 -r serve.txt
-datasets==4.6.1
-transformers==5.14.1
-verifiers @ git+https://github.com/carbonteq-ai/verifiers.git@bc70a7deaf64c8f8e0b41e39c00ac2d1ea1d7e0b
+datasets==5.2.0
+transformers==5.25.1
+verifiers @ git+https://github.com/carbonteq-ai/verifiers.git@b735637e3b32ab4d6ca0c3b8a4f6729682ce4ce7

@@ -68,7 +68,7 @@ class GRPOObservationFeatures:
     decoupled_rollout: bool = False
     asynchronous_rollout: bool = False
     speculative_rollout_enabled: bool = False
-    """Any drafting method (MTP, DSpark, Uno, ...): vLLM reports the same speculative counters."""
+    """Any drafting method (MTP, DSpark, DFlash, ...): vLLM reports the same speculative counters."""
     quantized_kv_cache: bool = False
     tool_environment: bool = False
     active_sampling_rounds: int = 0
@@ -308,6 +308,10 @@ _CANONICAL_PASSTHROUGH = frozenset(
         "train/rl/clip_fraction",
         "train/rl/clip_fraction_low",
         "train/rl/clip_fraction_high",
+        "train/rl/policy_log_ratio_abs_mean",
+        "train/rl/policy_log_ratio_min",
+        "train/rl/policy_log_ratio_max",
+        "train/rl/policy_ratio_segments",
         "train/rl/dynamic_sampling_candidate_batches",
         "train/rl/dynamic_sampling_retained_fraction",
         "train/rl/active_sampling_generation_rounds",

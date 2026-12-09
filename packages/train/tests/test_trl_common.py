@@ -492,3 +492,35 @@ def test_dspark_rollout_passes_the_pinned_drafter_to_vllm() -> None:
 def test_dspark_rollout_rejects_an_unpinned_drafter(override: dict[str, JsonValue], match: str) -> None:
     with pytest.raises(ValueError, match=match):
         vllm_rollout_options(QWEN_35_2B, {"speculative_config": {**DSPARK, **override}})
+
+
+DFLASH = {
+    "method": "dflash",
+    "model": "z-lab/Qwen3.5-4B-DFlash",
+    "revision": "9a1996ccf887b79ab3af4fcbf8c1d1f4b5658bcf",
+    "num_speculative_tokens": 7,
+}
+
+
+def test_dflash_rollout_passes_the_pinned_drafter_to_vllm() -> None:
+    speculative, kwargs = vllm_rollout_options(QWEN_35_2B, {"speculative_config": DFLASH})
+
+    assert speculative == DFLASH
+    assert kwargs == {"disable_log_stats": False}
+
+
+@pytest.mark.parametrize(
+    ("override", "match"),
+    [
+        ({"revision": "main"}, "TRL DFlash speculative revision must be a full 40-character commit SHA"),
+        ({"model": "Qwen3.5-4B-DFlash"}, "TRL DFlash speculative rollout requires model as an owner/repository"),
+    ],
+)
+def test_dflash_rollout_rejects_an_unpinned_drafter(override: dict[str, JsonValue], match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        vllm_rollout_options(QWEN_35_2B, {"speculative_config": {**DFLASH, **override}})
+
+
+def test_rollout_rejects_an_unknown_speculative_method() -> None:
+    with pytest.raises(ValueError, match="only native MTP, DSpark or DFlash"):
+        vllm_rollout_options(QWEN_35_2B, {"speculative_config": {"method": "eagle", "num_speculative_tokens": 2}})

@@ -47,7 +47,7 @@ def test_candidate_image_smokes_both_python_313_environments() -> None:
         in dockerfile
     )
     assert "version('fla-core') == '0.5.2'" in dockerfile
-    assert "0.29.1.dev4+precompiled" in dockerfile
+    assert "0.35.0.post1+precompiled" in dockerfile
     assert 'VLLM_VERSION_OVERRIDE="${VLLM_RUNTIME_VERSION}"' in dockerfile
     assert 'variable "SOURCE_DATE_EPOCH"' in bake
     assert 'default = "315532800"' in bake
@@ -233,7 +233,6 @@ def test_research_lock_is_rejected_as_kind_image_input() -> None:
 
     errors = release_gate._validate_lock(profile, research_lock)
 
-    assert "concrete environment package leaked into veRL kind lock: automation-bench" in errors
     assert "concrete environment package leaked into veRL kind lock: gsm8k-v1" in errors
     assert "local/editable source is forbidden in release lock: verl" in errors
 

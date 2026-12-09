@@ -13,6 +13,10 @@ cuda-bindings==13.3.1 \
     # via
     #   cuda-python
     #   humming-kernels
+    #   nvidia-cutlass-dsl-libs-base
+    #   nvidia-cutlass-dsl-libs-core
+    #   nvidia-cutlass-dsl-libs-cu12
+    #   nvidia-cutlass-dsl-libs-cu13
     #   torch
 
 cuda-pathfinder==1.5.6 \
@@ -21,17 +25,21 @@ cuda-pathfinder==1.5.6 \
     #   cuda-bindings
     #   cuda-core
     #   cuda-python
+    #   nccl-extensions
     #   nccl4py
 
-cuda-toolkit==13.0.3.0 ; sys_platform == 'linux' \
+cuda-toolkit==13.0.3.0 ; sys_platform != 'win32' \
     --hash=sha256:d693caaa261214ddd7dbb60d68e71cbed884e68c2be7509778f3051da0b91c3f
-    # via torch
+    # via
+    #   humming-kernels
+    #   torch
 
-filelock==3.31.0 \
-    --hash=sha256:739b73e580fe88bb78d830aeddbc492519ece3d97ac8368de13a2032c61010c1 \
-    --hash=sha256:c188cbc4307c18894c5424fa73f97ea7fa127ddf62192487546da3a214d0a381
+filelock==4.3.3 \
+    --hash=sha256:91d2427a74e2a5e78a1c94fc348dc8803b5f3f64dc5d6e6bab10bad29278650f \
+    --hash=sha256:a03c1dac54ffe24bd0e8478b37aa19d8f89186a9ccc90e2acac88ad809deb3b3
     # via
     #   datasets
+    #   flashinfer-python
     #   huggingface-hub
     #   torch
     #   vllm
@@ -104,7 +112,7 @@ nvidia-cuda-cupti==13.0.85 ; (platform_machine == 'aarch64' and sys_platform == 
     --hash=sha256:796bd679890ee55fb14a94629b698b6db54bcfd833d391d5e94017dd9d7d3151
     # via cuda-toolkit
 
-nvidia-cuda-nvrtc==13.0.88 ; sys_platform != 'darwin' \
+nvidia-cuda-nvrtc==13.0.88 ; (platform_machine != 's390x' and sys_platform == 'linux') or sys_platform == 'win32' \
     --hash=sha256:6bcd4e7f8e205cbe644f5a98f2f799bef9556fefc89dd786e79a16312ce49872 \
     --hash=sha256:ad9b6d2ead2435f11cbb6868809d2adeeee302e9bb94bcf0539c7a40d80e8575 \
     --hash=sha256:d27f20a0ca67a4bb34268a5e951033496c5b74870b868bacd046b1b8e0c3267b
@@ -113,7 +121,7 @@ nvidia-cuda-nvrtc==13.0.88 ; sys_platform != 'darwin' \
     #   humming-kernels
     #   nvidia-cublas
 
-nvidia-cuda-runtime==13.0.96 ; sys_platform != 'darwin' \
+nvidia-cuda-runtime==13.0.96 ; sys_platform == 'linux' or sys_platform == 'win32' \
     --hash=sha256:7f82250d7782aa23b6cfe765ecc7db554bd3c2870c43f3d1821f1d18aebf0548 \
     --hash=sha256:ef9bcbe90493a2b9d810e43d249adb3d02e98dd30200d86607d8d02687c43f55 \
     --hash=sha256:f79298c8a098cec150a597c8eba58ecdab96e3bdc4b9bc4f9983635031740492
@@ -122,9 +130,9 @@ nvidia-cuda-runtime==13.0.96 ; sys_platform != 'darwin' \
     #   humming-kernels
     #   nvidia-cuda-nvcc
 
-nvidia-cudnn-cu13==9.20.0.48 ; sys_platform == 'linux' \
-    --hash=sha256:0c45dd8eeb50b603f07995b1b300c62ffe6a1980482b82b3bcf94a4ca9d49304 \
-    --hash=sha256:e31454ae00094b0c55319d9d15b6fa2fc50a9e1c0f5c8c80fb75258234e731e1
+nvidia-cudnn-cu13==9.24.0.43 ; sys_platform == 'linux' \
+    --hash=sha256:71f181cd810e90f9b6023b01186fe82d13d65f0ec098581ee201d39fad769e4b \
+    --hash=sha256:a6812a554a1ff0413e9c52b84c26c050380649ab9615f9c16bded368ce9f421f
     # via torch
 
 nvidia-cufft==12.0.0.61 ; (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux') \
@@ -159,9 +167,9 @@ nvidia-cusparselt-cu13==0.8.1 ; sys_platform == 'linux' \
     --hash=sha256:786ce87568c303fadb5afcc7102d454cd3040d75f6f8626f5db460d1871f4dd0
     # via torch
 
-nvidia-nccl-cu13==2.29.7 ; sys_platform == 'linux' \
-    --hash=sha256:674a12383e3c38a1bcccae7d4f3633b37852230b6047883cb2f4c2d1b36d9bf5 \
-    --hash=sha256:edd81538446786ec3b73972543e53bb43bcaf0bfc8ef76cb679fcc390ffe136d
+nvidia-nccl-cu13==2.30.7 ; sys_platform == 'linux' \
+    --hash=sha256:ca786ffa5a647c75d4d1f5cc72a6c4f537947e2ba8823d7c8aaf768e7a7b9f77 \
+    --hash=sha256:cefa7fdb9710efd0f39c5f1be1d61ff6fc9a996c451265bd7fbdcf9455ed4b50
     # via torch
 
 nvidia-nvjitlink==13.0.88 ; (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux') \
@@ -199,9 +207,9 @@ sympy==1.14.0 \
     #   latex2sympy2-extended
     #   torch
 
-torch @ https://download-r2.pytorch.org/whl/cu130/torch-2.13.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl#sha256=95bdbad2f0786bd448932e4b72a6404aa22290db6ec954e24edfa6d33c833c8f
+torch @ https://download-r2.pytorch.org/whl/cu130/torch-2.14.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl#sha256=745010695e0458d6f28accb697b5371b6fd245aa8696530165f972cd126bbd8d
 
-triton @ https://files.pythonhosted.org/packages/07/42/2c3ac59253ae8892b6f307875263dd23dc875cdf732d3aea40d6d41fb7cb/triton-3.7.1-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl#sha256=58c0e131da05134a2a4788ccbcc0c1105cf0f54c8e98f19e34cd465396dc15eb
+triton @ https://files.pythonhosted.org/packages/b0/b6/3394d5548404c1cabd1dadadd28d0b3f9478db1dff8180da53bb3f0a1e19/triton-3.8.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl#sha256=1f0497218e26b7d79773ad9c2a3fa3b539ee69f587a13fac2e552b1d322a8015
 
 typing-extensions==4.16.0 \
     --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8 \
@@ -216,7 +224,6 @@ typing-extensions==4.16.0 \
     #   huggingface-hub
     #   mcp
     #   mcp-types
-    #   mistral-common
     #   nvidia-cutlass-dsl-libs-base
     #   nvidia-cutlass-dsl-libs-core
     #   nvidia-cutlass-dsl-libs-cu12

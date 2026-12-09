@@ -5,6 +5,7 @@ import httpx
 import pytest
 from posttrain.train.backends.trl.policy_endpoint import TrlPolicyEndpoint
 from posttrain.train.rollout_execution import CollectionKey
+from pydantic import TypeAdapter
 
 # The endpoint implements vLLM's token-in/token-out wire contract and is
 # intentionally hosted behind the optional ``trl-vllm`` extra.  Keep the
@@ -104,7 +105,7 @@ async def test_loopback_endpoint_preserves_native_token_response_and_collection_
             )
             assert response.status_code == 200
             payload = response.json()
-            GenerateResponse.model_validate(payload)
+            TypeAdapter(GenerateResponse).validate_python(payload)
             # The prompt is verified server-side but not echoed back.
             assert "prompt_token_ids" not in payload
             assert payload["usage"]["prompt_tokens"] == 2

@@ -14,8 +14,22 @@ from .integrations.verifiers import (
     create_verifiers_training_bridge,
 )
 from .online_rl import PolicySampling, policy_sampling_from_binding, policy_sampling_from_environment
-from .profiles import CAPOSettings, GDPOSettings, GRPOSettings, OnPolicyDistillationSettings, SAMPOSettings
-from .requests import CAPORequest, GDPORequest, GRPORequest, OnPolicyDistillationRequest, SAMPORequest
+from .profiles import (
+    CAPOSettings,
+    GDPOSettings,
+    GRPOSettings,
+    OnPolicyDistillationSettings,
+    SAMPOSettings,
+    SelfDistillationSettings,
+)
+from .requests import (
+    CAPORequest,
+    GDPORequest,
+    GRPORequest,
+    OnPolicyDistillationRequest,
+    SAMPORequest,
+    SelfDistillationRequest,
+)
 from .reward_projection import RewardProjection
 
 
@@ -183,6 +197,46 @@ def build_verifiers_sampo_request(
     )
 
 
+def build_verifiers_self_distillation_request(
+    *,
+    policy: ModelVariant,
+    environment: VerifiersEnvironmentSelection,
+    settings: SelfDistillationSettings,
+    training: TrainingBinding,
+    inference: InferenceBinding,
+    trace_path: Path,
+    run_id: str,
+    tasks: Mapping[int, Any] | None = None,
+    quantization: QuantizationPlan | None = None,
+) -> SelfDistillationRequest:
+    """Build a multi-turn self-distillation request from a Verifiers environment."""
+
+    sampling = validate_verifiers_policy_sampling(
+        environment,
+        inference,
+        settings.max_completion_length,
+        default_temperature=settings.temperature,
+    )
+    bridge = create_verifiers_training_bridge(
+        environment,
+        trace_path,
+        run_id,
+        sampling=sampling,
+        purpose="self_distill",
+        tasks=tasks,
+        model_identity=policy.trace_identity(),
+    )
+    return SelfDistillationRequest(
+        policy=policy,
+        bridge=bridge,
+        settings=settings,
+        environment=environment,
+        training=training,
+        inference=inference,
+        quantization=quantization,
+    )
+
+
 def validate_verifiers_policy_sampling(
     environment: VerifiersEnvironmentSelection,
     inference: InferenceBinding,
@@ -209,5 +263,6 @@ __all__ = [
     "build_verifiers_distillation_request",
     "build_verifiers_grpo_request",
     "build_verifiers_sampo_request",
+    "build_verifiers_self_distillation_request",
     "validate_verifiers_policy_sampling",
 ]

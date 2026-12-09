@@ -1,6 +1,30 @@
 # TRL
 
-Selected: `1.12.0.post14`, published as
+Selected for 0.5.0: `1.20.0.dev3`, published as
+[carbonteq-v1.20.0.dev3](https://github.com/carbonteq-ai/trl/releases/tag/carbonteq-v1.20.0.dev3) at commit
+`d0f6fa306af16626841c1e635e5c710ca1663a71` (branch `codex/carbonteq-v1.20-sdpo`), on `1.20.0.dev2` (`ef3e0375`).
+Retained wheel SHA-256 `9b9ad1178c6f7364084d02583c8fe02031601db72d84071e9eca0307c8e144b6`; sdist SHA-256
+`e4cc5052e3c479b6c0dd320d2eeb3fc9a1852d71218ba2f791db99444e5a2694`; served by `carbonteq/dev`. dev3 fixes the
+colocated actor/sampler parity probe: `score_completion_logprobs` still called `_generate_colocated_waves`, which the
+1.20 port folded into `_generate_colocated`, so every colocated GRPO step with the probe raised `AttributeError`.
+Its `vllm` extra pins vLLM `carbonteq-v0.35.0.post1`. dev2 added `trl.experimental.sdpo.MultiTurnSDPOTrainer`
+(exact-token multi-turn self-distillation with an EMA or frozen adapter teacher, round checkpoints) and
+`trl.generation.lora_hot_swap.LoRARolloutEngine`; Posttrain uses them for `train.self_distill` (plan
+`docs/plan/sdpo-into-trl-fork.md`). TRL 1.20 computes the vLLM importance-sampling ratio inside
+`GRPOTrainer._compute_loss`; the former `_vllm_importance_sampling_ratio` method is gone.
+`GRPOTrainer._generate_single_turn` takes a required `num_generations` and returns `(completion_ids, logprobs,
+sampling_mask)`; Posttrain's policy gateway asks for one completion per queued turn, and
+`packages/train/tests/test_trl_online_rl.py` checks the installed signature. `packages/train/pyproject.toml`
+(`trl==1.20.0.dev3`, `[tool.posttrain.trl]`), `uv.lock`, `release/forks.toml`, the job-kind locks, the base catalog
+`trl-fork@current` digest and the CI wheel identity select it.
+
+0.5.0 qualification on the RTX 3070 Ti 8 GB (`gsm8k_lfm12b_trl_grpo_2_dflash_qualification_8gb`, run
+`56d53ded`, revision 2): two LFM2.5-1.2B-Thinking LoRA GRPO updates through the TRL path with DFlash rollouts.
+Loss 0.338/0.066, grad norm 0.273/0.056, reward mean 0.375, DFlash acceptance 17.7% (2.24 tokens per draft step)
+with the community drafter `nathanrchn/LFM2.5-1.2B-Instruct-DFlash-v1@dee52da5`. Revision 1 (384 completion tokens)
+ran the same path but every Thinking completion hit the cap, so its rewards and gradients were zero.
+
+Previous selection: `1.12.0.post14`, published as
 [carbonteq-v1.12.0.post14](https://github.com/carbonteq-ai/trl/releases/tag/carbonteq-v1.12.0.post14)
 at immutable source `09312dd1d96603587d1a24c3b714836cf67400f1`, based on
 maintained source d97a2cf619f94c7076a720116d75f85dfd62382b. It is post13 plus one
@@ -518,7 +542,10 @@ the same complete `PolicySampling` value reaches the veRL vLLM server request.
 Its entropy metrics also preserve chunked-memory behavior for non-contiguous
 sequence slices, which is required for DPO on large-vocabulary models.
 The fork also exposes colocated vLLM's engine-level speculative configuration
-through `GRPOConfig`. This lets a typed Qwen rollout profile enable native MTP
+through `GRPOConfig`. Posttrain's TRL path accepts `mtp`, `dspark` and (from 0.5.0)
+`dflash`; DSpark and DFlash drafters must name an `owner/repository` and a full
+40-character `revision`, so drafting speed stays reproducible while the target
+still verifies every sampled token. This lets a typed Qwen rollout profile enable native MTP
 without bypassing TRL's weight synchronization, importance-sampling correction,
 or sleep lifecycle. The generic change was merged in
 [`carbonteq-ai/trl#5`](https://github.com/carbonteq-ai/trl/pull/5).
@@ -795,6 +822,82 @@ checkpoint is only reported (`VLLM_FLOAT16_ON_BF16_CHECKPOINT`) when the trainer
 is not also float16. The fork itself is unchanged; see
 `docs/plan/fp16-training-precision.md` for the offline mismatch matrix and the
 training-arm evidence.
+
+## Trainer parameter offload during colocated rollouts
+
+A colocated TRL job keeps the trainer's own copy of the base weights (plus LoRA
+and optimizer state) on the GPU next to vLLM's copy, although the trainer is
+idle while vLLM generates. The backend-neutral training-binding keys that veRL
+already uses select an offload for TRL too:
+
+    runtime:
+      parameter_offload: true   # parameters, buffers and gradients
+      optimizer_offload: true   # optimizer state (large only for full updates)
+
+Posttrain (no fork change) wraps the colocated engine instance's `wake_up` and
+`sleep`. A weights-only wake (weight synchronization) starts copying the
+trainer's tensors to pinned host memory on a dedicated CUDA stream, overlapping
+the wake, and leaves them in place; the wake that restores the KV cache (`tags`
+with `kv_cache`, or none) waits for those copies (re-copying anything changed
+since), swaps the tensors to host memory and empties the CUDA cache. `sleep`
+first lets vLLM release its memory and then enqueues the copy back, with the
+compute stream waiting on it rather than the host. Tensors of one dtype share
+one flat pinned host buffer and, after the first restore, one flat device
+allocation, so each transfer is one DMA per dtype.
+The trainer copy and the KV cache are therefore never resident together, and
+`Parameter` objects keep their identity, so optimizer references, tied weights
+and adapters stay valid and restored values are bit-identical. Because vLLM
+checks at start that `gpu_memory_utilization` x device memory is free, GRPO
+builds its engine with the trainer already offloaded; self-distillation
+offloads before starting its `LoRARolloutEngine`. The job records
+`trainer_parameter_offload_started` and `trainer_parameter_offload_summary`
+events (bytes moved, transition seconds, allocator memory while offloaded).
+
+Supported: GRPO-family online RL (GRPO, DAPO, OLMo 3, SAMPO, GDPO, CAPO) with a
+colocated vLLM rollout in batch request mode and `sleep_during_optimization:
+true`, and `train.self_distill`. Rejected when the request is built: server mode,
+sleep disabled, asynchronous `rollout_execution` (its engine is private to the
+fork's session; follow-up), QLoRA (bitsandbytes 4-bit parameters cannot move
+with `.to`), more than one trainer process or rollout tensor parallelism, and
+SFT, DPO and on-policy distillation (no colocated rollout engine). Each
+offload/restore costs a PCIe copy per rollout call; with batch request mode a
+multi-turn environment wakes and sleeps vLLM per turn, so the trainer moves per
+turn too.
+
+Raise the rollout KV budget (`kv_cache_memory_bytes`, or
+`gpu_memory_utilization` for the start-up check) by what the trainer frees.
+`posttrain settings suggest --work-package` does this when the training seat
+records TRL with `runtime.parameter_offload`: the colocated trainer counts as
+0.5 GB instead of the full estimate; `posttrain settings suggest --purpose
+rollout --trainer-offload` does the same for ad-hoc questions.
+
+Qualification (`trl-grpo-parameter-offload-off-8gb` and
+`trl-grpo-parameter-offload-8gb` in the Lab gates; plan
+`docs/plan/trl-parameter-offload.md`), 2026-12-09, local RTX 3070 Ti 8 GB,
+published 0.5.0 TRL kind, Qwen3.5-0.8B LoRA r8 GRPO on GSM8K, four updates of
+32 rollouts, same seed. Off (run `eec94050`): 256 MiB KV, 2,583 tokens, peak
+usage 0.78, 273.8 s. On (run `3a8155bf`, parameter and optimizer offload):
+1.5 GiB KV, 15,850 tokens (6.1x), peak usage 0.12, 275.3 s; step times
+62-79 s against 65-73 s; device memory plateaus about 4.9 GB in both, so the
+KV cache took the trainer's place. Grad norms 4.64/0.53/0.30/0.34 off against
+4.31/0.38/0.33/0.37 on, and the sampler-trainer mean log-prob gap
+0.0196/0.0126/0.0113/0.0123 against 0.0182/0.0128/0.0118/0.0125 (IS ratio
+1.000 in both): the restored trainer scores tokens as before. A direct
+real-model check measured 1.46 GiB moved and 16 MiB left allocated, with
+bit-identical parameters and AdamW state.
+
+Copy cost on that card (1.46 GiB; this slot's raw ceiling is 11.4 GB/s
+device-to-host and 12.2 GB/s host-to-device): tensor-by-tensor copies blocked
+0.189 s to offload and 0.138 s to restore. Bucketed copies on the copy stream
+block 0.190 s for an offload that is not overlapped (link-bound, 46 ms of it
+`empty_cache` handing memory to vLLM), 0.05-0.10 s for one begun at the
+weights wake, and 0.010 s to restore, the 0.131 s copy (12.0 GB/s) finishing
+behind the trainer's host work. The rerun of the offload-on arm with these
+copies (run `665e6c73`) reproduced the first update's rollouts, loss
+(0.000757) and sampler-trainer gap (0.01824) exactly, grad norm 4.278 against
+4.312 (bf16 backward nondeterminism; the job does not select full
+determinism), then gaps 0.0132/0.0127/0.0123 and IS ratio 1.000; step times
+61.7-70.9 s and 266.1 s in total against 275.3 s.
 
 ## Native MTP and TurboQuant rollouts
 

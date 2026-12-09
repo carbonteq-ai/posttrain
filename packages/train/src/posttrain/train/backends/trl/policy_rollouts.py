@@ -612,7 +612,9 @@ def rollout_function(
                     policy_version=str(int(trainer.state.global_step)),
                     observe_trace=observe_trace,
                 )
-                from trl.generation.vllm_generation import _accumulate_spec_decode_metrics
+                from trl.generation.vllm_generation import (
+                    _accumulate_spec_decode_metrics,  # pyright: ignore[reportPrivateImportUsage]
+                )
 
                 _accumulate_spec_decode_metrics(
                     trainer._metrics["train"],  # noqa: SLF001 - TRL's native metric buffer

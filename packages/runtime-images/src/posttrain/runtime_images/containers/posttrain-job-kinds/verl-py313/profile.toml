@@ -14,32 +14,32 @@ control_environment_lock_path = "locks/runtime.control.requirements.txt"
 backend_environment_lock_path = "locks/runtime.backend.requirements.txt"
 backend_dependency_lock_path = "/opt/posttrain-verl/release/uv.lock"
 source_repository = "https://github.com/carbonteq-ai/verl.git"
-upstream_revision = "483b8a009ba3a97563edee3a19887e4862b8094a"
+upstream_revision = "769b3e600203af5257caad7b7cdb4588b75e4e2e"
 
-# The fork commit and dependency-only Python 3.13.12 lock are immutable. Real
-# kind smokes and bounded GPU qualifications completed on the maintained
-# runtime, including two-step distillation run
-# verl-distill-shared-pool-retentionfix-20260730 on the 96 GB worker. The
-# 2026-07-30 release decision promotes this profile into the publication graph.
-fork_revision = "8e513f3bf3bfccb4c413846b5eb184e0b42ea9d8"
-release_tag = "carbonteq-v0.9.0.post9"
-release_wheel_sha256 = "13930e0f7699fd043beeb2ab2c0b4814499fa195611b4d08f93a798a5fd89c40"
-release_sdist_sha256 = "726f02c69bbbc6ad8e182cd599ff81a3df946ab02f9510a9a3a7da4abe730587"
-dependency_lock_sha256 = "2d092c4bcb80eabbc65bfd1d3ac3a80f39b1c4efd83d4d5dbd680349f485403c"
-backend_constraints_sha256 = "a03387a6ccf8144e435253bcd88960e8febe62d99504a4130daa6c796b7068a5"
+# The fork commit and dependency-only Python 3.13.12 lock are immutable.
+# carbonteq-v0.10.0.post1 is upstream v0.10.0 plus the CarbonTeq delta on torch
+# 2.14, transformers 5.25.1 and the vLLM v0.35 fork shared with the workspace
+# (docs/tooling/verl/README.md). The 2026-07-30 release decision promoted this
+# profile into the publication graph.
+fork_revision = "0ddcbdf209ec54e49ca32b0d800f508c567fba6a"
+release_tag = "carbonteq-v0.10.0.post1"
+release_wheel_sha256 = "c4fa354a3db49ad6ea44c2edbffc52117085a8a857615956b19e94498030f4a3"
+release_sdist_sha256 = "768829cf3c4f9f207a591f7240b82cb2d1a14fa432a84542217fe5d5b112b302"
+dependency_lock_sha256 = "8aa72e311fbbc23d78122ce045f78f5af9c1d8a4beba8df3d21222cf4343c22f"
+backend_constraints_sha256 = "f3c7ab8f90f84c0ae43015dd94acf02f2693c2174b3e794099f84b53441581b6"
 [dependencies]
-torch = "2.13.0+cu130"
-transformers = "5.14.1"
-vllm = "0.29.1.dev4"
-vllm_runtime_version = "0.29.1.dev4+precompiled"
-vllm_revision = "f09e4479123d348cee87d217c695a22f9b2daacc"
-vllm_release_tag = "carbonteq-v0.29.1.dev4"
-vllm_release_source_sha256 = "7ba6018dd6bbc5872876c69a661cf136a6705221f937c3b5cbd826483c476bcb"
-vllm_binary_base = "0.29.1rc1.dev366+g44dd18fe0-cp38-abi3-manylinux_2_28_x86_64"
-vllm_binary_wheel_sha256 = "2b8f85d32b952cb05743c2edb02c4ae5be59921445b97069a609f186fdf6c5f0"
+torch = "2.14.0+cu130"
+transformers = "5.25.1"
+vllm = "0.35.0.post1"
+vllm_runtime_version = "0.35.0.post1+precompiled"
+vllm_revision = "e7fc2e7b193c4d8d83f9d68e72ee735a28f7a862"
+vllm_release_tag = "carbonteq-v0.35.0.post1"
+vllm_release_source_sha256 = "7fd1c9686e3f0c5684fce1012f934c0b0a6a4412670e7379437c9efe957b1e9c"
+vllm_binary_base = "0.35.0-cp38-abi3-manylinux_2_28_x86_64"
+vllm_binary_wheel_sha256 = "c1d271311e83a8272ef2b596f28f1145599dde26acdcc38046bb306fc762475b"
 ray = "2.56.1"
 tensordict = "0.10.0"
-verifiers_revision = "bc70a7deaf64c8f8e0b41e39c00ac2d1ea1d7e0b"
+verifiers_revision = "b735637e3b32ab4d6ca0c3b8a4f6729682ce4ce7"
 
 [worker_projection]
 # Namespace-package source projections, not a second installation of the

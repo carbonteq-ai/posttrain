@@ -119,7 +119,7 @@ def compute_distributed_graph_loss(
         # validation fails. Native communication failures are not intercepted.
         valid = False
         preflight_error = error
-    reports = [None] * size
+    reports: list[object] = [None] * size
     dist.all_gather_object(reports, (identity, valid), group=group)
     if not valid or any(report != (identity, True) for report in reports):
         raise InvalidPolicyUpdate(

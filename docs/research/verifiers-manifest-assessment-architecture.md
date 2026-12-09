@@ -28,7 +28,7 @@ needs authoritative read completion before action dispatch, not just increasing
 state revisions, and must abstain when historical capture cannot prove it.
 Business-specific correction precedence, eligibility and units stay in reviewed
 manifest data. Full report facts and output guards remain independent gates.
-See [the opportunity analysis](./verifiers-assessment-qualification/reward-candidate/capability-opportunities-105.md)
+See the opportunity analysis (moved to the AutomationBench project (`automationbench-posttrain`, path `docs/research/verifiers-assessment-qualification/reward-candidate/capability-opportunities-105.md`))
 and the living calibration plan for execution and acceptance.
 
 The current local manifest catalog has thirteen reviewed development components.
@@ -233,7 +233,7 @@ The first increment is an outcome guard with per-output evidence, not invented
 token credit for historical SDK messages. A known request survives later repair
 and unrelated gaps. Its own contrast campaign and combined-task replay must
 pass before complete Contact acceptance. Concrete proposed code surfaces and
-adversarial cases: [no-clarification proposal](verifiers-assessment-qualification/reward-candidate/no-clarification-capability-proposal.md).
+adversarial cases: no-clarification proposal (moved to the AutomationBench project (`automationbench-posttrain`, path `docs/research/verifiers-assessment-qualification/reward-candidate/no-clarification-capability-proposal.md`)).
 
 The local implementation shares mechanics without renaming the existing wire
 models. `contracts/no_clarification.py` defines the finite check and thin
@@ -602,7 +602,7 @@ supported. This preserves complete arbitrary assessor inputs while avoiding
 one large input copy per lifecycle record. Training results export removes the
 raw pools and retains compact provenance. The measured dense replay now peaks
 at about 458 MiB; its roughly 72-second runtime leaves validation efficiency
-open. See [checkpoint](verifiers-assessment-qualification/reward-candidate/native-archive-and-notification-checkpoint.md).
+open. See checkpoint (moved to the AutomationBench project (`automationbench-posttrain`, path `docs/research/verifiers-assessment-qualification/reward-candidate/native-archive-and-notification-checkpoint.md`)).
 
 ## Authoring and execution contracts
 
@@ -964,7 +964,7 @@ dependent work precisely and retain unrelated valid results.
 The focused record-update checkpoint now passes 215 tests, scoped Ruff/Pyright,
 and diff checks. It includes ten source-hash-verified Luna replays through native
 scoring, reload, and duplicate-consumption prevention. See
-[qualification evidence](verifiers-assessment-qualification/reward-candidate/manifest-record-checkpoint.md).
+qualification evidence (moved to the AutomationBench project (`automationbench-posttrain`, path `docs/research/verifiers-assessment-qualification/reward-candidate/manifest-record-checkpoint.md`)).
 
 The candidate environment now contains `contracts/models.py`, `loader.py`,
 `evidence.py`, `operators.py`, `engine.py`, and `credit.py`, plus ten packaged
@@ -1022,8 +1022,8 @@ Asana effects and conditional guards. The combined record/component suite passes
 negative-credit transport now also pass their local checkpoint: 384 focused tests
 and one full-fidelity recorded replay. A single registered manifest hook dispatches
 record and guard checks, avoiding unsupported hooks on tasks that use only one
-check family. See [component evidence](verifiers-assessment-qualification/reward-candidate/manifest-guard-components.md)
-and [native guard evidence](verifiers-assessment-qualification/reward-candidate/manifest-native-guard-checkpoint.md).
+check family. See component evidence (moved to the AutomationBench project (`automationbench-posttrain`, path `docs/research/verifiers-assessment-qualification/reward-candidate/manifest-guard-components.md`))
+and native guard evidence (moved to the AutomationBench project (`automationbench-posttrain`, path `docs/research/verifiers-assessment-qualification/reward-candidate/manifest-native-guard-checkpoint.md`)).
 
 The native guard module is `manifest_guard_assessments.py`: input capture and
 restoration bind table/action selectors, inventory planning fixes expected

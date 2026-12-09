@@ -24,7 +24,7 @@ vllm = [
     "nvidia-nvvm==13.0.88; sys_platform == 'linux'",
     "nvidia-ml-py>=13.580.82; sys_platform == 'linux'",
     "ninja>=1.13",
-    "vllm @ git+https://github.com/carbonteq-ai/vllm.git@f09e4479123d348cee87d217c695a22f9b2daacc",
+    "vllm @ git+https://github.com/carbonteq-ai/vllm.git@e7fc2e7b193c4d8d83f9d68e72ee735a28f7a862",
     "vllm-spark2-5-plugin",
 ]
 [tool.uv]
@@ -32,10 +32,18 @@ package = true
 
 [tool.uv.sources]
 posttrain-common = { workspace = true }
-torch = { url = "https://download-r2.pytorch.org/whl/cu130/torch-2.13.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl" }
-torchvision = { index = "pytorch-cu130" }
-torchaudio = { index = "pytorch-cu130" }
+torch = { url = "https://download-r2.pytorch.org/whl/cu130/torch-2.14.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl" }
 vllm-spark2-5-plugin = { git = "https://github.com/XHToken/Spark-plugin.git", rev = "3e1040e63a5907e4c748a485d6795d739dcd5bd6" }
+
+# Release identity of the CarbonTeq vLLM fork selected above (and by the train
+# package's `trl-vllm` extra). Job images install it over the upstream
+# precompiled binary wheel named in posttrain-job-kinds/Dockerfile.vllm.
+[tool.posttrain.vllm]
+version = "0.35.0.post1"
+release-tag = "carbonteq-v0.35.0.post1"
+source-revision = "e7fc2e7b193c4d8d83f9d68e72ee735a28f7a862"
+source-archive-sha256 = "7fd1c9686e3f0c5684fce1012f934c0b0a6a4412670e7379437c9efe957b1e9c"
+binary-wheel-sha256 = "c1d271311e83a8272ef2b596f28f1145599dde26acdcc38046bb306fc762475b"
 
 [build-system]
 requires = ["hatchling"]

@@ -706,7 +706,7 @@ def test_readiness_receipt_binds_the_exact_source_tree_and_selected_forks(tmp_pa
         "causal-conv1d",
         "verl",
         "vllm",
-        "automationbench",
+        "vllm-workspace",
         "dstack",
     }
 
@@ -721,18 +721,25 @@ def test_fork_ledger_cross_checks_direct_runtime_environment_and_service_boundar
 
     entries = {entry.id: entry for entry in load_fork_ledger(repository_root)}
 
-    assert entries["carbonteq-trackio"].version == "0.31.5.post14.dev35"
-    assert entries["trl"].revision == "09312dd1d96603587d1a24c3b714836cf67400f1"
-    assert entries["verl"].release_tag == "carbonteq-v0.9.0.post9"
-    assert entries["causal-conv1d"].revision == "b7bec200ce1391f69fac132bf7f8ae007446d46d"
+    assert entries["carbonteq-trackio"].version == "0.31.5.post14.dev36"
+    assert entries["trl"].revision == "d0f6fa306af16626841c1e635e5c710ca1663a71"
+    assert entries["verl"].release_tag == "carbonteq-v0.10.0.post1"
+    assert entries["causal-conv1d"].revision == "d44a4a845fdfb88b582909c08e2f0dc899ed8fc0"
     assert entries["causal-conv1d"].artifacts == {
-        "wheel_sha256": "b69f39142ac88cac91cba5f954cb616c50bc49933cd84f349319420470a4947a",
-        "wheel_filename": "causal_conv1d-1.7.0+cu130torch2.13-cp313-cp313-linux_x86_64.whl",
+        "wheel_sha256": "d887d4a450147d3c46540006d28840d970631c924683df4222fb40c25e2d5beb",
+        "wheel_filename": "causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl",
     }
-    assert entries["vllm"].artifacts["source_archive_sha256"] == (
-        "7ba6018dd6bbc5872876c69a661cf136a6705221f937c3b5cbd826483c476bcb"
-    )
-    assert entries["automationbench"].artifacts["environment_revision"] == ("d430dd87c8d6a37c0520acc3624d74f2de31659e")
+    # The veRL kind overlays the same vLLM fork release as the workspace.
+    assert entries["vllm"].release_tag == entries["vllm-workspace"].release_tag == "carbonteq-v0.35.0.post1"
+    assert entries["vllm"].revision == entries["vllm-workspace"].revision
+    assert entries["vllm"].artifacts == entries["vllm-workspace"].artifacts
+    assert entries["vllm"].version == "0.35.0.post1"
+    assert entries["vllm-workspace"].version == "0.35.0.post1"
+    assert entries["vllm-workspace"].revision == "e7fc2e7b193c4d8d83f9d68e72ee735a28f7a862"
+    assert entries["vllm-workspace"].artifacts == {
+        "source_archive_sha256": "7fd1c9686e3f0c5684fce1012f934c0b0a6a4412670e7379437c9efe957b1e9c",
+        "binary_base_wheel_sha256": "c1d271311e83a8272ef2b596f28f1145599dde26acdcc38046bb306fc762475b",
+    }
     assert entries["dstack"].required is False
     assert entries["dstack"].deployed_image and "@sha256:" in entries["dstack"].deployed_image
     assert render_fork_ledger(repository_root)["schema"] == "posttrain.fork-ledger.v1"
@@ -744,8 +751,9 @@ def _fork_ledger_inputs(tmp_path: Path) -> Path:
         "release/forks.toml",
         "packages/tracking-trackio/pyproject.toml",
         "packages/train/pyproject.toml",
+        "packages/serve/pyproject.toml",
+        "packages/runtime-images/src/posttrain/runtime_images/containers/posttrain-job-kinds/Dockerfile.vllm",
         "packages/runtime-images/src/posttrain/runtime_images/containers/posttrain-job-kinds/verl-py313/profile.toml",
-        "packages/eval/src/posttrain/eval/programs/automationbench.py",
     ):
         target = tmp_path / relative
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -757,20 +765,20 @@ def _fork_ledger_inputs(tmp_path: Path) -> Path:
     ("old", "new", "message"),
     [
         (
-            'wheel-filename = "causal_conv1d-1.7.0+cu130torch2.13-cp313-cp313-linux_x86_64.whl"',
-            'wheel-filename = "causal_conv1d-1.7.0+cu130torch2.13-cp313-cp313-linux_x86_64.whl"\n'
+            'wheel-filename = "causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl"',
+            'wheel-filename = "causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl"\n'
             'sdist-sha256 = "' + "0" * 64 + '"',
             "wheel-only fork release and must not record an sdist",
         ),
         (
-            'wheel-filename = "causal_conv1d-1.7.0+cu130torch2.13-cp313-cp313-linux_x86_64.whl"',
+            'wheel-filename = "causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl"',
             'wheel-filename = "causal_conv1d-1.6.0-cp313-cp313-linux_x86_64.whl"',
             "does not name version",
         ),
         (
-            '"causal-conv1d==1.7.0+cu130torch2.13; sys_platform',
+            '"causal-conv1d==1.7.0+cu130torch2.14; sys_platform',
             '"causal-conv1d==1.6.0; sys_platform',
-            "does not select causal-conv1d==1.7.0+cu130torch2.13",
+            "does not select causal-conv1d==1.7.0+cu130torch2.14",
         ),
     ],
 )
@@ -780,6 +788,54 @@ def test_fork_ledger_checks_a_wheel_only_fork_release(tmp_path: Path, old: str, 
     text = train.read_text(encoding="utf-8")
     assert old in text
     train.write_text(text.replace(old, new), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=re.escape(message)):
+        load_fork_ledger(root)
+
+
+_SERVE = "packages/serve/pyproject.toml"
+_TRAIN = "packages/train/pyproject.toml"
+_VLLM_DOCKERFILE = "packages/runtime-images/src/posttrain/runtime_images/containers/posttrain-job-kinds/Dockerfile.vllm"
+_VLLM_REVISION = "e7fc2e7b193c4d8d83f9d68e72ee735a28f7a862"
+
+
+@pytest.mark.parametrize(
+    ("relative", "old", "new", "message"),
+    [
+        (
+            _SERVE,
+            'release-tag = "carbonteq-v0.35.0.post1"',
+            'release-tag = "carbonteq-v0.35.0"',
+            "does not match version",
+        ),
+        (
+            _TRAIN,
+            f"vllm.git@{_VLLM_REVISION}",
+            "vllm.git@" + "1" * 40,
+            f"{_TRAIN} does not select",
+        ),
+        (
+            _VLLM_DOCKERFILE,
+            'ARG VLLM_BINARY_WHEEL_SHA256="c1d27131',
+            'ARG VLLM_BINARY_WHEEL_SHA256="d1d27131',
+            "does not install the recorded vLLM ABI wheel",
+        ),
+        (
+            _VLLM_DOCKERFILE,
+            'ARG VLLM_RUNTIME_VERSION="0.35.0.post1+precompiled"',
+            'ARG VLLM_RUNTIME_VERSION="0.35.0+precompiled"',
+            "runtime version does not match vLLM 0.35.0.post1",
+        ),
+    ],
+)
+def test_fork_ledger_cross_checks_the_workspace_vllm_fork(
+    tmp_path: Path, relative: str, old: str, new: str, message: str
+) -> None:
+    root = _fork_ledger_inputs(tmp_path)
+    path = root / relative
+    text = path.read_text(encoding="utf-8")
+    assert old in text
+    path.write_text(text.replace(old, new), encoding="utf-8")
 
     with pytest.raises(ValueError, match=re.escape(message)):
         load_fork_ledger(root)
@@ -1276,16 +1332,16 @@ def test_required_fork_index_check_uses_every_python_fork_hash(monkeypatch: pyte
     artifacts = captured["artifacts"]
     assert isinstance(artifacts, list)
     assert {item["filename"] for item in artifacts} == {
-        "carbonteq_trackio-0.31.5.post14.dev35-py3-none-any.whl",
-        "carbonteq_trackio-0.31.5.post14.dev35.tar.gz",
-        "trl-1.12.0.post14-py3-none-any.whl",
-        "trl-1.12.0.post14.tar.gz",
-        "carbonteq_renderers-0.1.12.post1.dev3-py3-none-any.whl",
-        "carbonteq_renderers-0.1.12.post1.dev3.tar.gz",
+        "carbonteq_trackio-0.31.5.post14.dev36-py3-none-any.whl",
+        "carbonteq_trackio-0.31.5.post14.dev36.tar.gz",
+        "trl-1.20.0.dev3-py3-none-any.whl",
+        "trl-1.20.0.dev3.tar.gz",
+        "carbonteq_renderers-0.1.12.post1.dev4-py3-none-any.whl",
+        "carbonteq_renderers-0.1.12.post1.dev4.tar.gz",
         # Wheel-only fork release: the retained platform wheel, no sdist.
-        "causal_conv1d-1.7.0+cu130torch2.13-cp313-cp313-linux_x86_64.whl",
-        "verl-0.9.0.post9-py3-none-any.whl",
-        "verl-0.9.0.post9.tar.gz",
+        "causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl",
+        "verl-0.10.0.post1-py3-none-any.whl",
+        "verl-0.10.0.post1.tar.gz",
     }
 
 
@@ -1826,7 +1882,7 @@ def test_ci_installs_environments_against_and_requires_the_locked_verifiers(tmp_
     assert "--constraint /tmp/locked-verifiers.txt" in workflow
     assert ".venv/bin/python scripts/ci/locked_verifiers.py check" in workflow
     # Every environment package CI installs pins the framework's Verifiers.
-    assert "verifiers-environments.git@d430dd87c8d6a37c0520acc3624d74f2de31659e" in workflow
+    assert "verifiers-environments.git@494b91221820627742dbc5d5afef757b1529dd86" in workflow
     assert "d994073b9632e73c96a57865683133d7a6ebc4bf" not in workflow
 
     try:

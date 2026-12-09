@@ -184,8 +184,29 @@ class _Accelerator:
         return value
 
 
+def _trl_vllm_importance_sampling_ratio(trainer: Any, old: Any, rollout: Any, mask: Any) -> Any:
+    """Return the vLLM importance-sampling ratio TRL 1.20 applies inside ``GRPOTrainer._compute_loss``.
+
+    TRL 1.20 inlined the former ``GRPOTrainer._vllm_importance_sampling_ratio`` into its loss; this mirrors that
+    block (``vllm_importance_sampling_ratio`` in ``trl/trainer/grpo_trainer.py``) so the ratio can be compared directly.
+    """
+
+    diff = torch.nan_to_num((old - rollout) * mask, nan=0.0)
+    if trainer.vllm_importance_sampling_mode in ("sequence_mask", "sequence_truncate"):
+        diff = diff.sum(dim=-1, keepdim=True)
+    raw = torch.exp(diff)
+    clip_min = trainer.vllm_importance_sampling_clip_min
+    clip_max = trainer.vllm_importance_sampling_clip_max
+    if trainer.vllm_importance_sampling_mode in ("sequence_truncate", "token_truncate"):
+        return torch.clamp(raw, min=clip_min, max=clip_max)
+    if trainer.vllm_importance_sampling_mode in ("sequence_mask", "token_mask"):
+        low = clip_min if clip_min is not None else -math.inf
+        high = clip_max if clip_max is not None else math.inf
+        return raw.masked_fill((raw < low) | (raw > high), value=0.0)
+    raise ValueError(f"unknown vLLM importance sampling mode: {trainer.vllm_importance_sampling_mode}")
+
+
 def _trl_stub(config: Any, current: Any) -> Any:
-    from trl.trainer.grpo_trainer import GRPOTrainer
 
     stub = SimpleNamespace(
         args=config,
@@ -216,9 +237,6 @@ def _trl_stub(config: Any, current: Any) -> Any:
         return logps, torch.zeros_like(logps.detach()), None
 
     stub._get_per_token_logps_and_entropies = per_token_logps
-    stub._vllm_importance_sampling_ratio = lambda *args: GRPOTrainer._vllm_importance_sampling_ratio(
-        cast(Any, stub), *args
-    )
     return stub
 
 
@@ -256,7 +274,7 @@ def test_sampler_correction_weights_match_trl(tmp_path: Path, mode: str, minimum
     mask = batch["mask"]
     trl_config = _trl_config(settings, tmp_path)
     stub = _trl_stub(trl_config, batch["current"])
-    trl_ratio, _, _ = stub._vllm_importance_sampling_ratio(batch["old"], batch["rollout"], mask)
+    trl_ratio = _trl_vllm_importance_sampling_ratio(stub, batch["old"], batch["rollout"], mask)
     _, algorithm, _ = _verl(settings, tmp_path)
     weights = _verl_weights(algorithm, batch, mask)
     expected = trl_ratio.expand_as(mask)
@@ -294,7 +312,7 @@ def test_grpo_advantages_loss_and_gradient_match_trl(tmp_path: Path, scaling: st
     from tensordict import TensorDict
     from trl.trainer.grpo_trainer import GRPOTrainer
     from verl import DataProto
-    from verl.trainer.ppo.ray_trainer import compute_advantage
+    from verl.trainer.ppo.trainer_utils import compute_advantage
     from verl.utils import tensordict_utils as tu
     from verl.workers.utils.losses import ppo_loss
 
@@ -338,7 +356,7 @@ def test_grpo_advantages_loss_and_gradient_match_trl(tmp_path: Path, scaling: st
     trl_config = _trl_config(settings, tmp_path)
     current = batch["current"].clone().requires_grad_(True)
     stub = _trl_stub(trl_config, current)
-    ratio, _, _ = stub._vllm_importance_sampling_ratio(batch["old"], batch["rollout"], loss_mask)
+    ratio = _trl_vllm_importance_sampling_ratio(stub, batch["old"], batch["rollout"], loss_mask)
     total = torch.zeros((), dtype=torch.float64)
     size = ROWS // 2
     for start in range(0, ROWS, size):

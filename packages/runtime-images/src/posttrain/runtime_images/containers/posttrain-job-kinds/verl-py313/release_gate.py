@@ -18,9 +18,6 @@ FORBIDDEN_PACKAGES = frozenset(
     {
         "alphabet-sort-v1",
         "alphabet-sort",
-        "automation-bench",
-        "automationbench",
-        "automationbench-v1",
         "code-golf-v1",
         "code-golf",
         "gsm8k-v1",
@@ -187,12 +184,12 @@ def validate_definition(profile: ReleaseProfile) -> tuple[str, ...]:
     if FULL_REVISION.fullmatch(profile.upstream_revision) is None:
         errors.append("veRL upstream revision must be a full commit")
     required_versions = {
-        "torch": "2.13.0+cu130",
-        "transformers": "5.14.1",
-        "vllm": "0.29.1.dev4",
-        "vllm_runtime_version": "0.29.1.dev4+precompiled",
-        "vllm_binary_base": "0.29.1rc1.dev366+g44dd18fe0-cp38-abi3-manylinux_2_28_x86_64",
-        "vllm_binary_wheel_sha256": ("2b8f85d32b952cb05743c2edb02c4ae5be59921445b97069a609f186fdf6c5f0"),
+        "torch": "2.14.0+cu130",
+        "transformers": "5.25.1",
+        "vllm": "0.35.0.post1",
+        "vllm_runtime_version": "0.35.0.post1+precompiled",
+        "vllm_binary_base": "0.35.0-cp38-abi3-manylinux_2_28_x86_64",
+        "vllm_binary_wheel_sha256": ("c1d271311e83a8272ef2b596f28f1145599dde26acdcc38046bb306fc762475b"),
         "ray": "2.56.1",
         "tensordict": "0.10.0",
     }
@@ -325,10 +322,7 @@ def validate_repository_integration(
             ("precompiled fork install", "VLLM_USE_PRECOMPILED=1"),
             ("fork-qualified runtime version", 'VLLM_VERSION_OVERRIDE="${VLLM_RUNTIME_VERSION}"'),
             ("deterministic backend bytecode", "compileall --invalidation-mode checked-hash"),
-            (
-                "binary wheel checksum",
-                "2b8f85d32b952cb05743c2edb02c4ae5be59921445b97069a609f186fdf6c5f0",
-            ),
+            ("binary wheel checksum", profile.dependencies["vllm_binary_wheel_sha256"]),
             ("shared-heavy policy", "shared-heavy.toml"),
             ("shared fallback validator", "validate_shared_fallback.py"),
             ("shared-heavy control root", "--control-site"),
@@ -344,11 +338,11 @@ def validate_repository_integration(
             ("fail-closed wheel cache validation", "sha256sum --check --status"),
             (
                 "pinned CUTLASS base wheel",
-                "61097c5c355e1e42f8531efd4e8ead0ba61ae1ab6b0b9acfcbf2ca665b3dae5a",
+                "5e36773748f5a8061afe999264f1c3dccc5ff18ec9548a9c769d8e72632c8b00",
             ),
             (
                 "pinned CUTLASS CUDA 13 wheel",
-                "2f86fe8d1a7ef510b853a3800cbf324401a12fdc770cccf4ac5e20a9d0c7d1bd",
+                "41378cfa94ef3e74084d5157064ea807a92096123d378697a2d58bdbd582240a",
             ),
             ("deterministic source revision marker", ".posttrain-source-revision"),
             ("deterministic source snapshot", "rm -rf /opt/posttrain-verl/workdir/.git"),
@@ -449,7 +443,8 @@ def _validate_lock(profile: ReleaseProfile, lock_path: Path) -> tuple[str, ...]:
     for package, expected in (
         ("torch", profile.dependencies["torch"]),
         ("transformers", profile.dependencies["transformers"]),
-        ("vllm", profile.dependencies["vllm"]),
+        # A precompiled Git build locks as its runtime version (`<release>+precompiled`).
+        ("vllm", profile.dependencies["vllm_runtime_version"]),
         ("ray", profile.dependencies["ray"]),
         ("tensordict", profile.dependencies["tensordict"]),
     ):

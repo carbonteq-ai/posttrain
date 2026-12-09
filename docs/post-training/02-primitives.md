@@ -508,7 +508,7 @@ QLoRA-as-default, vLLM topology, or a single forced train=rollout target.
 
 | Layer | Type | Owns |
 | --- | --- | --- |
-| Algorithm settings | `SFTSettings` \| `DPOSettings` \| `GRPOSettings` \| `OnPolicyDistillationSettings` | Algorithm identity, generations, divergence semantics, advantages, reward **weights**, IS *learning* semantics, prompt/completion limits, opt schedule; GRPO may compose an optional pre-rollout curriculum profile |
+| Algorithm settings | `SFTSettings` \| `DPOSettings` \| `GRPOSettings` \| `OnPolicyDistillationSettings` \| `SelfDistillationSettings` | Algorithm identity, generations, divergence semantics, advantages, reward **weights**, IS *learning* semantics, prompt/completion limits, opt schedule; GRPO may compose an optional pre-rollout curriculum profile |
 | Parameter update | `ParameterUpdatePlan` | Full-parameter \| LoRA \| QLoRA \| quantization-aware (QAT) |
 | Training binding | `TrainingBinding` | Train backend, update plan, normalized train parallelism/runtime, backend-specific options, **training** `ExecutionTarget` |
 | Rollout inference | `InferenceBinding` | Rollout backend/`engine`/sampling, **rollout** `ExecutionTarget` |
@@ -592,6 +592,7 @@ multimodal, or arbitrary-model qualification.
 | `train.grpo` | Policy, versioned Verifiers environment, `GRPOSettings` selecting `grpo` or `dapo`, update plan, training binding, rollout inference binding |
 | `train.sampo` | Policy, versioned multi-turn Verifiers environment, `SAMPOSettings`, update plan, training binding, rollout inference binding |
 | `train.distill` | Student, frozen teacher, versioned Verifiers environment, `OnPolicyDistillationSettings`, update plan, training binding, student rollout inference binding, teacher-scoring inference binding |
+| `train.self_distill` | Policy, versioned multi-turn Verifiers environment, `SelfDistillationSettings`, LoRA or QLoRA update plan, training binding, rollout inference binding |
 | `model.transform` | Source model, `QuantizationPlan` (or transform settings referencing it), target |
 
 ### Example
@@ -728,6 +729,40 @@ same ordered vocabulary and special-token mapping. Stored teacher completions
 or historical student traces are off-policy data and belong in supervised data
 generation or `train.sft`, not `train.distill`.
 
+Amendment (2026-12-08): `train.self_distill` is on-policy *self*-distillation
+(SDPO). There is no separate teacher model and no teacher-scoring binding: the
+teacher is a second LoRA adapter of the policy, either an exponential moving
+average of the student (`teacher: ema`, updated after every optimizer step) or
+the frozen start adapter (`teacher: start`). The teacher re-reads the policy's
+own exact token ids under a *privileged context*: a replaced first user
+message, notes before given turns, and optionally an empty thinking block in
+place of the student's. The student's sampled tokens are identical in both
+views, so the exact-token rule of `train.distill` holds; its frozen-teacher and
+same-context rules do not apply. Training is round-based: each round collects
+fresh episodes from the current policy, consumes them once, and loads the
+updated adapter into the rollout engine before the next round;
+`SelfDistillationSettings.loop.max_steps` counts rounds.
+
+`SelfDistillationSettings.teacher_context` names who writes the privileged
+context. The train package ships two generic providers: `none` (the teacher
+reads the student's own context) and `outcome` (the episode's verified outcome
+and, when a sibling in the same prompt group succeeded, that sibling's final
+answer). Any other value is a `package.module:callable` supplied by the project
+or environment; what a task's feedback says, which turn was wrong, and which
+turns are trained remain environment or project policy and never move into
+`posttrain.train` or the trainer fork. A provider may exclude an episode. A
+provider receives each episode's exact token chain, verified reward, final
+text, and the environment's native trace of that episode unchanged (for
+Verifiers, the terminal trace record), so a project provider derives its
+feedback from the same evidence the environment recorded. The
+loss is the importance-weighted top-k divergence between the student's and the
+teacher's next-token distributions on the student's sampled tokens, with a
+selectable token class (all, post-thinking tail, reasoning and calls, calls,
+calls with an anchor to the start adapter), and the settings may name
+tool-call parameters whose free-text values are left out of the loss. Verifiers reward is evidence for
+the provider and for run summaries; it is never a distillation loss and
+`train.self_distill` is not routed through GRPO.
+
 Recovery checkpoints are trainer state. Only owner-nominated materialization
 creates a new **model variant** artifact for later jobs.
 
@@ -741,6 +776,8 @@ creates a new **model variant** artifact for later jobs.
 - Calling Trackio or background rollout I/O “async RL”
 - Treating Verifiers reward as a distillation loss or routing distillation
   through GRPO
+- Putting task-specific teacher feedback (manifests, harm notes, the wrong
+  turn) in `posttrain.train` or the TRL fork instead of a project provider
 - Retokenizing student text with the teacher instead of scoring the exact
   student token ids
 ---

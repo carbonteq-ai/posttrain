@@ -1,44 +1,4 @@
 training:
-  automationbench/qwen3.5-0.8b/grpo-mtp-smoke-v1:
-    selection_type: grpo-settings
-    revision: "1"
-    loop:
-      max_steps: 1
-      max_length: 8192
-      per_device_batch_size: 1
-      gradient_accumulation_steps: 16
-      learning_rate: 0.00001
-    num_prompts_per_step: 2
-    num_generations: 8
-    max_prompt_length: 2048
-    max_completion_length: 6144
-  automationbench/qwen3.5-0.8b/sampo-mtp-capsule-v1:
-    selection_type: sampo-settings
-    revision: "1"
-    loop:
-      max_steps: 2
-      max_length: 8192
-      per_device_batch_size: 1
-      gradient_accumulation_steps: 8
-      learning_rate: 0.00001
-      logging_steps: 1
-      checkpoint_steps: 0
-      checkpoint_limit: 1
-    num_prompts_per_step: 2
-    # One generation wave: the selected AutomationBench rollout engine admits
-    # four concurrent sequences, so a wider group would serialize rather than
-    # widen the sampled group.
-    num_generations: 4
-    max_prompt_length: 2048
-    max_completion_length: 6144
-    discount_gamma: 0.95
-    step_advantage_weight: 1.0
-    advantage_normalization: mean
-    clip_epsilon_low: 0.003
-    clip_epsilon_high: 0.004
-    active_sampling:
-      max_candidate_batches: 3
-    mask_truncated_completions: false
   qwen3.5-0.8b/on-policy-distill-smoke-v1:
     selection_type: on-policy-distillation-settings
     revision: "1"
@@ -52,6 +12,26 @@ training:
     num_generations: 2
     max_prompt_length: 256
     max_completion_length: 384
+  # Round-based multi-turn self-distillation (SDPO, train.self_distill): two rounds of
+  # 2 prompts x 2 attempts from the current student, an EMA teacher adapter that reads
+  # each attempt's verified outcome (and a successful sibling's answer) in its first
+  # message, top-k reverse KL on every sampled token.
+  qwen3.5-0.8b/self-distill-smoke-v1:
+    selection_type: self-distillation-settings
+    revision: "1"
+    loop:
+      max_steps: 2
+      max_length: 640
+      learning_rate: 0.00002
+    num_prompts_per_round: 2
+    num_generations: 2
+    max_prompt_length: 256
+    max_completion_length: 384
+    episodes_per_step: 2
+    teacher: ema
+    teacher_update_rate: 0.05
+    teacher_context: outcome
+    loss_tokens: all
   qwen3.5-2b/sft-smoke-v2:
     selection_type: sft-settings
     revision: "1"
@@ -207,28 +187,24 @@ training:
       global_batch_size: 2
     backend_options:
       dependency_lock: trl-fork@current
-  training/qwen3.5-0.8b-trl-automationbench-lora-thinking@1:
+  training/qwen3.5-0.8b-trl-self-distill-lora@1:
     selection_type: training-binding
     revision: "1"
-    backend: trl@1.12.0.post12
+    backend: trl@1.20.0.dev3
     renderer:
-      id: qwen3.5-thinking-v1
+      id: qwen3.5-off-v1
       model_family: qwen3.5
       implementation: qwen3.5
-      reasoning_mode: thinking
+      reasoning_mode: "off"
     update:
       kind: lora
       rank: 8
       alpha: 16
-      target_modules: .*[.](o_proj|down_proj)$
+      target_modules: all-linear
     target: targets/local-cuda-8gb
     parallelism:
       sequence_length_divisor: 2
-    runtime:
-      global_batch_size: 16
     backend_options:
-      use_liger_kernel: true
-      logits_chunk_size: 128
       dependency_lock: trl-fork@current
   training/qwen3.5-trl-qlora@1:
     selection_type: training-binding

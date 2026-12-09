@@ -185,13 +185,19 @@ class TrlPolicyGenerator:
                     # entire generation. Keep GPU calls serialized, but move the
                     # blocking boundary to one worker thread so environment work
                     # and late-turn admission remain live.
-                    completion_ids, logprobs = await asyncio.to_thread(
+                    # TRL 1.20: (prompt_ids, images, multimodal_fields,
+                    # num_generations) -> (completion_ids, logprobs,
+                    # sampling_mask). Each queued prompt is one episode turn,
+                    # so it asks for exactly one completion.
+                    generated = await asyncio.to_thread(
                         self._trainer._generate_single_turn,  # noqa: SLF001 - pinned adapter
                         [list(prompt_ids) for prompt_ids, _future in active],
                         None,
                         {},
+                        num_generations=1,
                         **({"return_generation_logprobs": True} if self._retain_generation_logprobs else {}),
                     )
+                    completion_ids, logprobs = generated[0], generated[1]
                 if len(completion_ids) != len(active):
                     raise RuntimeError(
                         f"the policy generator returned {len(completion_ids)} completions for {len(active)} prompts"

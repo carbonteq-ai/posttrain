@@ -41,7 +41,7 @@ def _compress_traces(output_dir: Path) -> None:
     """Replace the native ``traces.jsonl`` with a deterministic gzip copy before publication.
 
     Verifiers repeats each assessment batch's source and view blocks in every lifecycle
-    batch, so a 100-episode AutomationBench evaluation reaches about 1.2 GB of highly
+    batch, so a 100-episode multi-turn tool-use evaluation reaches about 1.2 GB of highly
     repetitive JSON (about 21x smaller as gzip). The trace synchronizer has already read the
     plain file when this runs; readers open ``traces.jsonl.gz`` with ``gzip.open``.
     """

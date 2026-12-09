@@ -43,7 +43,7 @@ def gather_current_scores(
     if valid:
         values = local.values
         valid = values.dtype in (torch.float16, torch.bfloat16, torch.float32) and bool(torch.isfinite(values).all())
-    reports = [None] * size
+    reports: list[object] = [None] * size
     dist.all_gather_object(reports, (plan.digest, parameter_version, valid), group=group)
     if any(report != (plan.digest, parameter_version, True) for report in reports):
         raise InvalidPolicyUpdate("distributed score identities, ownership or finite coverage differ across ranks")

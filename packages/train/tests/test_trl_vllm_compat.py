@@ -43,7 +43,9 @@ class TrlVllmCompatibilityTest(unittest.TestCase):
         except ImportError:
             self.skipTest("vLLM optional dependency is not installed")
 
-        self.assertEqual(vllm.__version__, "0.25.1")
+        from packaging.version import Version
+
+        self.assertEqual(Version(vllm.__version__).release[:2], (0, 35))
         with warnings.catch_warnings(record=True) as caught_warnings:
             warnings.simplefilter("always")
             self.assertTrue(is_vllm_available())

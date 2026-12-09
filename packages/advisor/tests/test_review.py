@@ -34,7 +34,8 @@ def _snapshot(snap, engine, **settings):  # noqa: ANN001, ANN003, ANN202
 
 def test_rules_need_no_model_config(snap) -> None:
     result = review(_snapshot(snap, {**snap.TUNED, "enforce_eager": True, "request_mode": "async"}))
-    assert [issue.code for issue in result.findings] == ["VLLM_EAGER_DISABLES_CUDA_GRAPHS"]
+    # The fixture binding records vLLM 0.29.1.dev3; jobs now run the packaged fork.
+    assert [issue.code for issue in result.findings] == ["VLLM_EAGER_DISABLES_CUDA_GRAPHS", "VLLM_BACKEND_LABEL_STALE"]
     assert result.recommendations == {}
 
 
@@ -89,3 +90,60 @@ def test_missing_inputs_make_the_recommendation_unavailable_not_an_error(snap) -
 
     result = review(_snapshot(snap, dict(snap.TUNED)), offline)
     assert result.recommendations["rollout_inference"] == {"unavailable": "OSError: offline"}
+
+
+def test_calculator_reports_the_recorded_kv_capacity(snap) -> None:
+    per_token = LFM.kv_bytes_per_token()
+    engine = {
+        **snap.TUNED,
+        "max_num_seqs": 40,
+        "max_model_len": 8_192,
+        "gpu_memory_utilization": 0.5,
+        "kv_cache_memory_bytes": 4 * 1024**3,
+    }
+    result = review(_snapshot(snap, engine), _load)
+    capacity: Any = result.recommendations["rollout_inference"]["current_kv_capacity"]
+    assert capacity["source"] == "kv_cache_memory_bytes"
+    assert capacity["tokens"] == 4 * 1024**3 // per_token
+    assert capacity["sequences_at_max_model_len"] == 4 * 1024**3 // (8_192 * per_token)
+    (issue,) = [issue for issue in result.findings if issue.code == "VLLM_KV_BYTES_OVERRIDES_UTILIZATION"]
+    assert issue.severity == "info" and f"{capacity['tokens']:,} tokens" in issue.message
+    # Without the byte budget the estimate follows gpu_memory_utilization.
+    del engine["kv_cache_memory_bytes"]
+    result = review(_snapshot(snap, engine), _load)
+    capacity = result.recommendations["rollout_inference"]["current_kv_capacity"]
+    assert capacity["source"] == "gpu_memory_utilization" and capacity["tokens"] > 0
+    assert any(issue.code == "CALCULATOR_KV_CAPACITY" for issue in result.findings)
+
+
+def test_an_offloaded_trl_trainer_returns_its_memory_to_the_rollout_kv_cache(snap) -> None:
+    engine = {**snap.TUNED, "max_num_seqs": 40, "max_num_batched_tokens": 16_384}
+    resident = review(_snapshot(snap, engine), _load).recommendations["rollout_inference"]
+    snapshot = _snapshot(snap, engine)
+    snapshot["training"]["resolved"]["runtime"] = {"parameter_offload": True, "optimizer_offload": False}
+    offloaded = review(snapshot, _load).recommendations["rollout_inference"]
+
+    resident_memory: Any = resident["memory_gb"]
+    offloaded_memory: Any = offloaded["memory_gb"]
+    task: Any = offloaded["task"]
+    assert task["colocated_trainer_gb"] == 0.5
+    assert task["trainer_offloaded_from_gb"] == resident["task"]["colocated_trainer_gb"]  # type: ignore[index]
+    assert offloaded_memory["trainer"] == 0.5
+    # The engine stays colocated (pinned KV, sleep between updates) and its budget grows by the trainer it no
+    # longer shares the device with.
+    assert offloaded["engine"]["mode"] == "colocate"  # type: ignore[index]
+    assert offloaded["engine"]["sleep_during_optimization"] is True  # type: ignore[index]
+    assert offloaded["engine"]["gpu_memory_utilization"] >= resident["engine"]["gpu_memory_utilization"]  # type: ignore[index]
+    assert (
+        offloaded_memory["kv_cache"] + offloaded_memory["free"] > resident_memory["kv_cache"] + resident_memory["free"]
+    )
+    assert any("runtime.parameter_offload" in note for note in offloaded["notes"])  # type: ignore[union-attr]
+
+
+def test_offload_on_another_backend_keeps_the_resident_trainer_estimate(snap) -> None:
+    snapshot = _snapshot(snap, dict(snap.TUNED))
+    snapshot["training"]["resolved"]["backend"] = "verl@abc"
+    snapshot["training"]["resolved"]["runtime"] = {"parameter_offload": True}
+    task: Any = review(snapshot, _load).recommendations["rollout_inference"]["task"]
+    assert task["trainer_offloaded_from_gb"] is None
+    assert task["colocated_trainer_gb"] > 0.5

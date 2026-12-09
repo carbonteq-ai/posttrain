@@ -132,6 +132,8 @@ def _online_rl_arguments(
         raise ValueError("TRL GRPO liger_loss_compiled must be a boolean")
     if not use_liger_kernel and "liger_loss_compiled" in request.training.backend_options:
         raise ValueError("TRL GRPO liger_loss_compiled requires use_liger_kernel=true")
+    # Accepted so recorded selections still load, but not forwarded: TRL 1.20's
+    # fused LM head scores log-probabilities in its own chunks and ignores it.
     logits_chunk_size = request.training.backend_options.get("logits_chunk_size")
     if logits_chunk_size is not None and (
         isinstance(logits_chunk_size, bool) or not isinstance(logits_chunk_size, int) or logits_chunk_size < 1
@@ -197,7 +199,6 @@ def _online_rl_arguments(
             "importance_sampling_level": "sequence" if is_sampo else "token",
             "use_precomputed_advantages": is_sampo or isinstance(settings, GDPOSettings | CAPOSettings),
             "use_liger_kernel": use_liger_kernel,
-            "logits_chunk_size": logits_chunk_size,
             "gradient_checkpointing_min_tokens": checkpoint_min_tokens,
             "compile_decoder_layers": compile_decoder_layers,
             "vllm_importance_sampling_from_training_logps": training_logps_is,
@@ -247,21 +248,7 @@ def _online_rl_arguments(
         arguments["peft_reference"] = "base"
     if request.inference.backend.split("@", 1)[0] == "vllm":
         rollout = request.inference.engine
-        speculative = rollout.get("speculative_config")
         weight_sync_mode = rollout.get("weight_sync_mode", "full")
-        if isinstance(speculative, Mapping) and speculative.get("method") == "uno":
-            if request.training.update.kind == "lora":
-                if "weight_sync_mode" in rollout and weight_sync_mode != "lora":
-                    raise ValueError(
-                        "TRL Uno LoRA training requires weight_sync_mode='lora' so policy and draft adapters retain "
-                        "their native precision"
-                    )
-                weight_sync_mode = "lora"
-            else:
-                raise ValueError(
-                    "TRL Uno currently qualifies native LoRA policy updates only; "
-                    "full-weight and QLoRA refresh require separate release gates"
-                )
         speculative_config, engine_kwargs = vllm_rollout_options(request.policy, rollout)
         arguments.update(
             {

@@ -27,7 +27,7 @@ isolated `/opt/posttrain-verl` Python 3.13 environment. The candidate veRL
 definition and release gate live under `verl-py313/`. It is intentionally not
 present in the Bake publication graph while the CarbonTeq veRL fork is dirty
 and unpublished. The current research lock is also ineligible because it uses
-an editable checkout and includes concrete GSM8K and AutomationBench packages.
+an editable checkout and includes concrete environment packages such as GSM8K.
 
 Every kind that runs Qwen3.5 through Transformers installs `fla-core` (Triton
 Gated DeltaNet kernels) so it avoids the slow torch fallback: `supervised` and

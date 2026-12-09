@@ -2,16 +2,15 @@ schema_version: 1
 layer_id: posttrain-lab-serving-capacity-v1
 files:
   - algorithm-qualification.yaml
-  - automationbench-manifest-steps.yaml
   - current-capsule-qualification.yaml
+  - dflash-qualification.yaml
+  - trl-offload-qualification.yaml
   - execution-targets.yaml
   - gemma4-qualification.yaml
   - iwopd-sampling-qualification.yaml
-  - lfm26-automationbench-comparison.yaml
   - precision-qualification.yaml
   - serving-capacity.yaml
   - starter-qualification.yaml
   - transform-qualification.yaml
   - verl-capsule-qualification.yaml
   - verl-adapter-continuation.yaml
-  - verl-vortex-parity.yaml

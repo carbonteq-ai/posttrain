@@ -15,70 +15,70 @@
 # framework release may reuse an image only when its runtime inputs still match.
 
 schema_version = 1
-framework_version = "0.4.16"
+framework_version = "0.5.0"
 default_prefix = "registry.lan/carbonteq"
 
 [base]
 repository = "posttrain-base"
-digest = "sha256:1083e11ce1c540d8d7816f1c8ccd15011012ebe8771f0ecd6d5a685c4921d76b"
-lock_digest = "3b9eb3775d42fc043272eca52f4180805a9d2baafef27dc48184f980fe424d37"
+digest = "sha256:85e5f2f7093ad3f21f7fc33ca5578a1e1b862aea67825825646c2b3a7d42cb55"
+lock_digest = "5dcaed7171d7761e849d3aa0b10b495183f230bdcbf5d5cb79af70bf209dfb96"
 constraint_lock = "containers/posttrain-job-kinds/locks/base.lock.txt"
-runtime_source_digest = "76212addcaf50270e746a6b7e7d832651d44309f63594e366731f5161439e3dd"
+runtime_source_digest = "cf14c92539da53921f3be86b85673838066515506be51bfaaf8b0ab7341253df"
 trust_bundle_digest = "1c8eebb22902615537f1b21bedac272482a1c5df087cda8f598a1b9b8cc9a226"
 
 [kinds.eval]
 repository = "posttrain-kind-eval"
-digest = "sha256:27858e787810625ff9f605f4f04e0f9e027b324240c928650c5241c3e597bbf9"
-lock_digest = "8c616aecf178864ddf173b6eabc331cbc2ca5b54d06151f7b5b836d0fefea1e0"
+digest = "sha256:52a1e23430d0cbae9b4ce868ac6ea23fc8bbc30a27b6ecbe2fd389cedc599eac"
+lock_digest = "13edd214a699601a062a25bf737c981025fd820ef5243a3bf1f926876272485a"
 constraint_lock = "containers/posttrain-job-kinds/locks/eval.lock.txt"
-runtime_source_digest = "d54707c57e2bf45b1ddf47c45684833acc4528466f50884b166f65388eb18814"
-base_digest = "sha256:1083e11ce1c540d8d7816f1c8ccd15011012ebe8771f0ecd6d5a685c4921d76b"
+runtime_source_digest = "1b9e70387ad5e27faa1ca824c5c31a6673a5e0b93dce4d61154239f6a1780f9f"
+base_digest = "sha256:85e5f2f7093ad3f21f7fc33ca5578a1e1b862aea67825825646c2b3a7d42cb55"
 provided_packages = ["verifiers", "carbonteq-renderers"]
 
 [kinds.online-rl-trl-py312]
 repository = "posttrain-kind-online-rl-trl-py312"
-digest = "sha256:4947cc025115b22a74feab28a4d2a8eb77fd2e3096135182f5114d18793b7909"
-lock_digest = "cc926372f3e1552eba65cb22bcef3c43257fad1964ed462b513997d692722705"
+digest = "sha256:705393f954e54711d089d4394ebb800172b654002d93b431b50499b1f0e5be89"
+lock_digest = "f0bb0d356fcac54b3867732b6c00820c9f58b1e1cf778c247584e314343d99a6"
 constraint_lock = "containers/posttrain-job-kinds/locks/online-rl-trl-py312.lock.txt"
-runtime_source_digest = "9bc4374d39c04f4d1bc7c611dc755c6125a2e3953e3f9c93c0dbb24f76b06469"
-base_digest = "sha256:1083e11ce1c540d8d7816f1c8ccd15011012ebe8771f0ecd6d5a685c4921d76b"
+runtime_source_digest = "952cf7d53e935c803a828f2add229b95631039d1c219baa009a398f94e35e583"
+base_digest = "sha256:85e5f2f7093ad3f21f7fc33ca5578a1e1b862aea67825825646c2b3a7d42cb55"
 provided_packages = ["verifiers", "carbonteq-renderers"]
 
 [kinds.online-rl-verl-py313]
 repository = "posttrain-kind-online-rl-verl-py313"
-digest = "sha256:43175e7492b5250fe4c9e618d665a83762b616eefa26689b220c94031233d83d"
-lock_digest = "f53e12afefdb865188d44e788250337f17ad90d9d0ec540c33270bfe9677dcd3"
+digest = "sha256:dab82a532cc5a37303b8a43a795ca403e3b150d4b549baabfa012bbbc9200428"
+lock_digest = "7875c32433d91eda17a9af09af07564ba94fa2ebc38d1904874d9202b3cad259"
 constraint_lock = "containers/posttrain-job-kinds/locks/online-rl-verl-py313.lock.txt"
-runtime_source_digest = "956046e9c151dd9be2f08736b7dbb3b863cbc4199f66470eea47343f07e4f7b7"
-base_digest = "sha256:1083e11ce1c540d8d7816f1c8ccd15011012ebe8771f0ecd6d5a685c4921d76b"
+runtime_source_digest = "cb588844ce146fb7032bb699619bf4ffef5e2b1523c3154cb6abda79178cf7c9"
+base_digest = "sha256:85e5f2f7093ad3f21f7fc33ca5578a1e1b862aea67825825646c2b3a7d42cb55"
 provided_packages = ["verifiers", "carbonteq-renderers"]
 backend_constraint_lock = "containers/posttrain-job-kinds/verl-py313/release/backend-constraints.txt"
-backend_lock_digest = "a03387a6ccf8144e435253bcd88960e8febe62d99504a4130daa6c796b7068a5"
+backend_lock_digest = "f3c7ab8f90f84c0ae43015dd94acf02f2693c2174b3e794099f84b53441581b6"
 backend_provided_packages = ["verifiers", "carbonteq-renderers"]
 backend_source_repository = "https://github.com/carbonteq-ai/verl.git"
-backend_source_revision = "8e513f3bf3bfccb4c413846b5eb184e0b42ea9d8"
-backend_dependency_lock_digest = "2d092c4bcb80eabbc65bfd1d3ac3a80f39b1c4efd83d4d5dbd680349f485403c"
+backend_source_revision = "0ddcbdf209ec54e49ca32b0d800f508c567fba6a"
+backend_dependency_lock_digest = "8aa72e311fbbc23d78122ce045f78f5af9c1d8a4beba8df3d21222cf4343c22f"
 
 [kinds.serve]
 repository = "posttrain-kind-serve"
-digest = "sha256:c0314af23908688e5d454d8ca55960f62867d505eb432da88b7fd1579ff54ce1"
-lock_digest = "91743bc5aa4e1e78228bf21b923ee6b5768c12dcd7fe9601e4ba5e1eb7fad136"
+digest = "sha256:3e141cb7b15af236507ed9a975e4b64fca110eb1bd45ad4685907555c430cc2e"
+lock_digest = "58480cd12c3ab16b6b1846a493d9d288c62d8b293c566ab8f0628f6a384112d7"
 constraint_lock = "containers/posttrain-job-kinds/locks/serve.lock.txt"
-runtime_source_digest = "5bc3e5721019da061a8041367fbec19040254a1d3dbdcadd2bfbb10cc8b30965"
-base_digest = "sha256:1083e11ce1c540d8d7816f1c8ccd15011012ebe8771f0ecd6d5a685c4921d76b"
+runtime_source_digest = "f71f10d4106e206803c58ab6d7865d90a189467fafd4088e9bd22222dd3eb207"
+base_digest = "sha256:85e5f2f7093ad3f21f7fc33ca5578a1e1b862aea67825825646c2b3a7d42cb55"
 
 [kinds.supervised]
 repository = "posttrain-kind-supervised"
-digest = "sha256:50bb50342d517a3b4994b559ff4e00d40d644e04f4c93e0756b9a9401095e88c"
-lock_digest = "d6f56f9407348e54cd40180d6ce7f2c9f64ea438216d83a8c3ac70950398e7a0"
+digest = "sha256:0f4b9798c0316929d289f75d366a15210dcf91b7093bc5c1a3aacf56684c0c4f"
+lock_digest = "a8ca376a7ad0ed3cbbd77c559c571ba5c3de19332fe2101b8a55c713ffa31d37"
 constraint_lock = "containers/posttrain-job-kinds/locks/supervised.lock.txt"
-runtime_source_digest = "0446d5cef6389cc2df9c654d31f90ca60ca77e4e556c26eb697119262034e718"
-base_digest = "sha256:1083e11ce1c540d8d7816f1c8ccd15011012ebe8771f0ecd6d5a685c4921d76b"
+runtime_source_digest = "d538fddac5787c4685f69ac1392c6fd890fa4554edcd21a2cc43ca78a05300e4"
+base_digest = "sha256:85e5f2f7093ad3f21f7fc33ca5578a1e1b862aea67825825646c2b3a7d42cb55"
 
 [kinds.transform]
 repository = "posttrain-kind-transform"
-digest = "sha256:54c170be837b80cdf32105843640785e65f32289c9764e3888b3ff4320733e5c"
-lock_digest = "e4d41dfce93e7a4dbfc309e0d2911015bccb239cc239ce0b53e89a2be81b1f2e"
+digest = "sha256:dffc815da3c3d8b4f4d7f6880c2c01ae5e1d06396a0aed0650c2a2208bba729c"
+lock_digest = "0980bd602c14f9a545cca04375d2525172c6e0a7bf90b50724f89248bb82c202"
 constraint_lock = "containers/posttrain-job-kinds/locks/transform.lock.txt"
-runtime_source_digest = "2bfdcb58e395c313444157411b9da846e33523ec1fa02ee7b66bed6eac937288"
-base_digest = "sha256:1083e11ce1c540d8d7816f1c8ccd15011012ebe8771f0ecd6d5a685c4921d76b"
+runtime_source_digest = "0ae2ffe6e358b979f54c4d86b6e195db89ba57e7eef941dcf87a845bc6dd61a2"
+base_digest = "sha256:85e5f2f7093ad3f21f7fc33ca5578a1e1b862aea67825825646c2b3a7d42cb55"

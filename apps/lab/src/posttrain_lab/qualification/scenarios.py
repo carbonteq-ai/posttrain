@@ -9,7 +9,7 @@ from types import MappingProxyType
 from typing import Any
 
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/@+-]*$")
-_ONLINE_JOBS = {"train.grpo", "train.sampo", "train.gdpo", "train.capo", "train.distill"}
+_ONLINE_JOBS = {"train.grpo", "train.sampo", "train.gdpo", "train.capo", "train.distill", "train.self_distill"}
 _DATASET_JOBS = {"train.sft", "train.dpo"}
 _TRAINING_JOBS = _ONLINE_JOBS | _DATASET_JOBS
 _EVALUATION_JOBS = {"eval.general", "eval.domain"}
@@ -151,13 +151,6 @@ class QualificationScenario:
         return cls(**values)
 
 
-_GRPO_ACCEPTANCE = QualificationAcceptance(
-    minimum_optimizer_updates=10,
-    minimum_complete_traces=40,
-    require_reward_variance=True,
-    require_nonzero_gradient=True,
-    require_model_artifact=True,
-)
 _GRPO_15_ACCEPTANCE = QualificationAcceptance(
     minimum_optimizer_updates=15,
     minimum_complete_traces=120,
@@ -170,26 +163,6 @@ SCENARIOS: Mapping[str, QualificationScenario] = MappingProxyType(
     {
         scenario.id: scenario
         for scenario in (
-            QualificationScenario(
-                id="automationbench-qwen35-08b-grpo-10",
-                revision="1",
-                job_kind="train.grpo",
-                model_ref="models/qwen3.5-0.8b@bf16",
-                environment_ref="automationbench-zapier-simple-grpo",
-                dataset_ref=None,
-                training_ref="training/qwen3.5-0.8b-verl-lora-qualification@1",
-                inference_ref="inference/qwen3.5-0.8b-vllm-verl-rollout@1",
-                update_budget=10,
-                task_budget=2,
-                rollouts_per_task=4,
-                maximum_duration_seconds=7_200,
-                target_capabilities={
-                    "accelerator_vendor": "nvidia",
-                    "accelerator_count": 1,
-                    "minimum_vram_gib": 20,
-                },
-                acceptance=_GRPO_ACCEPTANCE,
-            ),
             QualificationScenario(
                 id="gsm8k-qwen35-08b-grpo-15",
                 revision="2",

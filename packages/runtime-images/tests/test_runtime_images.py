@@ -117,11 +117,11 @@ def test_compatible_vllm_kinds_share_one_locked_parent_layer() -> None:
     assert "--requirement /opt/posttrain/profiles/vllm-common.txt" in shared_stage
     assert "VLLM_USE_PRECOMPILED=1" in shared_stage
     assert 'VLLM_PRECOMPILED_WHEEL_LOCATION="${wheel}"' in shared_stage
-    assert 'VLLM_BINARY_WHEEL_SHA256="2b8f85d3' in dockerfile[:shared_start]
+    assert 'VLLM_BINARY_WHEEL_SHA256="c1d27131' in dockerfile[:shared_start]
     assert 'VLLM_USE_FLASHINFER_SAMPLER="0"' not in shared_stage
     assert dockerfile.count('ENV VLLM_USE_FLASHINFER_SAMPLER="0"') == 3
     assert vllm_lock.is_file()
-    assert "vllm==0.29.1.dev4" in vllm_profile.read_text(encoding="utf-8")
+    assert "vllm==0.35.0.post1+precompiled" in vllm_profile.read_text(encoding="utf-8")
     for stage in ("online-rl-trl-py312-dependencies", "eval-dependencies", "serve-dependencies"):
         assert f"FROM vllm-kind-common AS {stage}" in dockerfile
         variant = dockerfile[dockerfile.index(f"AS {stage}") :]
@@ -348,17 +348,17 @@ def test_every_kind_installs_the_shared_framework_runtime() -> None:
 def test_base_runtime_lock_retains_the_reviewed_mirrored_triton_artifact() -> None:
     requirements = _logical_requirements(BASE_LOCK)
     assert requirements["triton"].startswith(
-        "triton @ https://files.pythonhosted.org/packages/07/42/2c3ac59253ae8892b6f307875263dd23dc875cdf732d3aea40d6d41fb7cb/"
+        "triton @ https://files.pythonhosted.org/packages/b0/b6/3394d5548404c1cabd1dadadd28d0b3f9478db1dff8180da53bb3f0a1e19/"
     )
-    assert "#sha256=58c0e131da05134a2a4788ccbcc0c1105cf0f54c8e98f19e34cd465396dc15eb" in requirements["triton"]
+    assert "#sha256=1f0497218e26b7d79773ad9c2a3fa3b539ee69f587a13fac2e552b1d322a8015" in requirements["triton"]
 
 
 def test_base_runtime_lock_retains_the_reviewed_torch_artifact() -> None:
     requirements = _logical_requirements(BASE_LOCK)
     assert requirements["torch"].startswith(
-        "torch @ https://download-r2.pytorch.org/whl/cu130/torch-2.13.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl"
+        "torch @ https://download-r2.pytorch.org/whl/cu130/torch-2.14.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl"
     )
-    assert "#sha256=95bdbad2f0786bd448932e4b72a6404aa22290db6ec954e24edfa6d33c833c8f" in requirements["torch"]
+    assert "#sha256=745010695e0458d6f28accb697b5371b6fd245aa8696530165f972cd126bbd8d" in requirements["torch"]
 
 
 def test_narrow_runtime_locks_only_select_artifacts_from_the_workspace_resolution() -> None:

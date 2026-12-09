@@ -38,6 +38,7 @@ type JobKind = Literal[
     "train.gdpo",
     "train.capo",
     "train.distill",
+    "train.self_distill",
     "model.transform",
 ]
 type JobStatus = Literal["succeeded", "not_run"]
@@ -61,6 +62,7 @@ _JOB_KINDS = frozenset(
         "train.gdpo",
         "train.capo",
         "train.distill",
+        "train.self_distill",
         "model.transform",
     }
 )
