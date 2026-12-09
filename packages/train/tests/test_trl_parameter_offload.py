@@ -76,6 +76,15 @@ class FakeTensor:
         del non_blocking
         return FakeTensor(self.values, device.name if hasattr(device, "name") else str(device))
 
+    def numel(self) -> int:
+        return len(self.values)
+
+    def element_size(self) -> int:
+        return 2
+
+    def data_ptr(self) -> int:
+        return self._storage << 20
+
     def untyped_storage(self) -> FakeStorage:
         return FakeStorage(self._storage, self.nbytes)
 
@@ -219,7 +228,7 @@ def test_tensors_sharing_a_storage_are_refused() -> None:
     torch = FakeTorch([first, second])
     offload = TrainerOffload(torch, parameters=True, optimizer_state=False)
     offload.track(lambda: (FakeModule([first, second]),))
-    with pytest.raises(RuntimeError, match="sharing one device storage"):
+    with pytest.raises(RuntimeError, match="sharing device memory"):
         offload.offload()
     assert first.device.type == "cuda"
 
