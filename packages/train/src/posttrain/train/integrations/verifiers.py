@@ -139,7 +139,11 @@ def _native_failure_detail(episode: Any) -> str | None:
     error_type = str(getattr(error, "type", type(error).__name__))
     message = " ".join(str(getattr(error, "message", error)).split())
     detail = f"{error_type}: {message}" if message else error_type
-    return detail[:700]
+    if len(detail) <= 700:
+        return detail
+    # Harness failures end with the raised exception, so keep the head (the
+    # error type) and the tail rather than cutting the exception off.
+    return f"{detail[:200]} ... {detail[-495:]}"
 
 
 def _apply_verifiers_runtime_compatibility() -> None:
