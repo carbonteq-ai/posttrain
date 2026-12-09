@@ -37,7 +37,7 @@ bindings:
   training:
     type: ref
     family: training
-    id: training/qwen3.5-0.8b-verl-grpo-capsule-lora-8gb@1
+    id: training/qwen3.5-0.8b-verl-grpo-capsule-lora-8gb@2
   rollout_inference:
     type: ref
     family: inference
