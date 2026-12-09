@@ -881,17 +881,6 @@ KV cache took the trainer's place. Grad norms 4.64/0.53/0.30/0.34 off against
 real-model check measured 1.46 GiB moved, 16 MiB left allocated, 0.18 s
 offload and 0.15 s restore with bit-identical parameters and AdamW state.
 
-Copies are bucketed into one flat pinned host buffer (and, after the first
-restore, one flat device allocation) per device and dtype, and run on a
-dedicated CUDA stream: the device-to-host copy starts at vLLM's weights wake
-and the KV-cache wake only waits for it; restore enqueues the host-to-device
-copy and makes the compute stream wait. On the 8 GB card restore blocks the
-host 0.010 s instead of 0.138 s and offload 0.05-0.10 s instead of 0.19 s.
-The copies already ran at this slot's ceiling (about 12 GB/s each way), so
-the gain is overlap, not bandwidth. Rerun `665e6c73` with these copies: four
-updates, grad norms 4.28/0.46/0.28/0.37, 15,850-token KV cache, step times
-62-71 s.
-
 ## Native MTP and TurboQuant rollouts
 
 The release standardizes both controls through the same
