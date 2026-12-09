@@ -1,0 +1,142 @@
+# TRL trainer parameter offload during colocated rollouts
+
+This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log`, and
+`Outcomes & Retrospective` must be kept up to date as work proceeds. It follows `docs/templates/PLAN.md`.
+
+## Purpose / Big Picture
+
+A TRL training job that runs its vLLM rollout engine on the same GPU as the trainer ("colocated") keeps two copies of
+the model's base weights on that GPU between optimizer updates: the trainer's own copy (bf16, plus LoRA adapters and
+optimizer state) and vLLM's copy. On the RTX PRO 6000 workstation a Qwen3.5-4B self-distillation run kept about 10 GB
+of trainer memory resident while vLLM generated, which capped vLLM's KV cache (the per-token attention memory that
+decides how many sequences can be generated at once) at about 56 GiB; with the trainer moved aside it could be about
+66 GiB.
+
+After this change a training binding can set the existing backend-neutral keys `runtime.parameter_offload: true`
+(and optionally `runtime.optimizer_offload: true`) for the TRL backend. The trainer's model then moves to CPU memory
+immediately before vLLM allocates its KV cache for a rollout, and moves back to the GPU immediately after vLLM releases
+its memory ("sleeps") at the end of the rollout, before the next update. Training results are unchanged: the same
+parameters, gradients and optimizer state are used; only their location between updates changes. The rollout engine's
+KV budget (`kv_cache_memory_bytes` or `gpu_memory_utilization`) can then be raised by the freed amount, and
+`posttrain settings suggest` accounts for it.
+
+## Progress
+
+- [x] (2026-12-09) Read the TRL backend, the TRL fork 1.20.0.dev2 (`/home/hammad/projects/trl-sdpo`, commit
+  `ef3e0375`), vLLM fork `e7fc2e7b` start-up memory check, the advisor calculator, and the lab qualification pattern.
+- [ ] Offload controller and engine hooks (`packages/train/src/posttrain/train/backends/trl/parameter_offload.py`).
+- [ ] Request validation of the opt-in (`packages/train/src/posttrain/train/requests.py`).
+- [ ] Wire into GRPO-family online RL (`policy_optimization.py`) and self-distillation (`self_distillation.py`).
+- [ ] Advisor: offloaded trainer residual in `binding_task` (`packages/advisor/src/posttrain/advisor/review.py`).
+- [ ] Unit tests; validation ladder.
+- [ ] Lab work packages (offload off and on), gate, docs.
+- [ ] GPU qualification on the local 8 GB card: off vs on.
+
+## Surprises & Discoveries
+
+- Observation: vLLM checks at engine start that free device memory is at least `gpu_memory_utilization` times total
+  memory, even when `kv_cache_memory_bytes` pins the KV size. So the trainer must also be off the GPU while the engine
+  is constructed, not only during rollouts, or a raised budget fails at start-up.
+  Evidence: `vllm/v1/worker/utils.py:request_memory` at vLLM fork `e7fc2e7b` raises "Free memory on device ... on
+  startup is less than desired GPU memory utilization".
+- Observation: the Hugging Face `Trainer` does not move a model loaded with `device_map={"": 0}` (it has
+  `hf_device_map`), so a model moved to CPU before `GRPOTrainer(...)` stays there while TRL builds its colocated engine.
+  Evidence: `transformers/trainer.py:_move_model_to_device` returns early when `hf_device_map` is set.
+- Observation: Transformers refuses `.to()` on bitsandbytes-quantized models ("Bnb Quantized models don't support
+  `.to` operation"), and a 4-bit base's `Params4bit` carry a separate quantization state.
+
+## Decision Log
+
+- Decision: Reuse `TrainingRuntime.parameter_offload` / `optimizer_offload` (already used by veRL) rather than a TRL
+  backend option. No product-baseline change: the keys already mean "keep parameters / optimizer state off the
+  accelerator when the backend does not need them".
+  Date/Author: 2026-12-09 / Claude.
+- Decision: Hook at the vLLM engine boundary from Posttrain, without a TRL fork change. The controller wraps the
+  colocated engine instance's `wake_up` and `sleep` methods: a wake that restores the KV cache (`tags` containing
+  `kv_cache`, or no tags) first moves the trainer to CPU; a `sleep` first releases vLLM memory and then moves the
+  trainer back. A weights-only wake (used for weight synchronization) does not move the trainer, because full-weight
+  synchronization reads the trainer's parameters. This orders every transition so the trainer copy and the KV cache
+  are never on the GPU together. The synchronous `vllm.LLM` (GRPO batch mode) and the asynchronous `AsyncLLM`
+  (self-distillation's `LoRARolloutEngine.engine`) are both public engine objects with these methods.
+  Date/Author: 2026-12-09 / Claude.
+- Decision: Supported scope is GRPO-family online RL (GRPO, DAPO, OLMo 3, SAMPO, GDPO, CAPO) with colocated vLLM in
+  batch request mode and `sleep_during_optimization: true`, and `train.self_distill`. Rejected at request validation:
+  non-TRL-vLLM rollouts, server mode, sleep disabled, asynchronous `rollout_execution` (its `AsyncLLM` is private to the
+  fork's session; follow-up), QLoRA (bitsandbytes 4-bit parameters cannot be moved with `.to`), more than one trainer
+  process or tensor parallelism above 1 (not qualified), and techniques with no colocated rollout engine (SFT, DPO,
+  on-policy distillation).
+  Date/Author: 2026-12-09 / Claude.
+- Decision: Move tensors by swapping `tensor.data` into reusable pinned CPU buffers. `Parameter` identity is preserved,
+  so optimizer references, tied weights and PEFT adapters stay valid; pinned buffers make the copies run at PCIe
+  speed and are reused on every offload.
+  Date/Author: 2026-12-09 / Claude.
+
+## Outcomes & Retrospective
+
+(To be written at completion.)
+
+## Context and Orientation
+
+Posttrain's TRL backend lives in `packages/train/src/posttrain/train/backends/trl/`. GRPO-family online RL is driven
+by `policy_optimization.py:_run_online_rl`, which loads the model with `common.py:load_trainable_model` (on GPU 0),
+composes a `GRPOTrainer` subclass from small wrappers (for example `cancellation.py:update_boundary_trainer_type`) and
+calls `trainer.train()`. TRL's `CarbonTeqVLLMGeneration` (TRL fork `trl/generation/carbonteq_vllm.py`) owns the
+colocated `vllm.LLM`: it is created inside the trainer constructor and put to sleep; each rollout calls
+`llm.wake_up(tags=["weights"])` (inside weight sync), then `llm.wake_up(tags=["kv_cache"])`, generates, then
+`llm.sleep(level)` (level 1 for LoRA weight sync, which keeps a CPU copy of the base, level 2 for full sync).
+
+Self-distillation (`self_distillation.py:run_self_distillation`) runs explicit rounds: the student LoRA is served by
+the TRL fork's `LoRARolloutEngine` (an `AsyncLLM` on its own event-loop thread, public as `host.engine.engine`),
+rollouts run, `host.suspend()` puts vLLM to sleep (level 1), `MultiTurnSDPOTrainer.train_round` updates, and
+`host.load_student()` wakes and hot-swaps the new adapter.
+
+The training binding schema is `packages/train/src/posttrain/train/bindings.py:TrainingRuntime` with
+`parameter_offload` and `optimizer_offload` booleans (catalog schema in `catalog_schema.py`). Requests are validated
+in `packages/train/src/posttrain/train/requests.py` when a job is resolved, before launch.
+
+The advisor (`packages/advisor/src/posttrain/advisor/`) estimates rollout engine settings. `review.py:binding_task`
+sets `Task.colocated_trainer_gb` from `colocated_trainer_gb()` (two bf16 weight copies plus activations) for a
+colocated rollout; `calculator.py:suggest` subtracts it from device memory before sizing the KV cache.
+
+## Plan of Work
+
+Add `parameter_offload.py` with `TrainerOffload` (offload/restore of parameters, buffers, gradients and optionally
+optimizer state through pinned buffers; transition timing and residual-memory measurements; `bind_engine` for sync
+and async engines) and `parameter_offload_trainer_type(parent, offload)` (moves the model to CPU before
+`super().__init__` so the engine is built with the trainer off the GPU, then binds the engine and restores). Validate
+the opt-in in `requests.py`. Wire both TRL drivers. In the advisor, when the training seat records TRL with
+`runtime.parameter_offload`, use a small offloaded residual instead of the full trainer estimate. Add a lab catalog
+file with two training bindings (offload off/on) and two work packages, one gate, and TRL docs.
+
+## Concrete Steps
+
+From the worktree root:
+
+    uv run pytest packages/train/tests/test_trl_parameter_offload.py packages/advisor/tests -q
+    uv run ruff check . && uv run pyright && uv run lint-imports
+
+GPU qualification (8 GB card, one job at a time, from a clean committed detached worktree; see Validation).
+
+## Validation and Acceptance
+
+Unit tests show: wake/sleep ordering (offload happens before a KV wake and restore after sleep), weights-only wake
+does not move the trainer, optimizer state moves only with `optimizer_offload`, identity and values of parameters are
+preserved across a round trip, async engines are wrapped, and invalid selections are rejected with clear messages.
+
+GPU acceptance: two Qwen3.5-0.8B LoRA GRPO runs on GSM8K with identical seed and settings, offload off and on, both
+complete; with offload on the trainer's allocated memory during rollouts is near zero, the vLLM KV cache is larger
+for the raised budget, losses and grad norms are finite and comparable, and step time overhead is reported.
+
+## Idempotence and Recovery
+
+All changes are additive and opt-in. A failed GPU run leaves only its run directory; rerun the same command.
+
+## Artifacts and Notes
+
+(Measured numbers are recorded in Outcomes.)
+
+## Interfaces and Dependencies
+
+`posttrain.train.backends.trl.parameter_offload.TrainerOffload(torch, *, parameters: bool, optimizer_state: bool,
+context: RunContext | None)` with `track(modules, optimizer)`, `offload()`, `restore()`, `bind_engine(engine)`,
+`summary()`. No dependency or lock changes; no TRL fork change.

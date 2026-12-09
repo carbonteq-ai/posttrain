@@ -81,6 +81,21 @@ def colocated_trainer_gb(architecture: Architecture, max_length: int) -> float:
     return round((weights + activations) / 1024**3, 1)
 
 
+OFFLOADED_TRAINER_GB = 0.5
+"""What a TRL trainer with ``runtime.parameter_offload`` leaves on the GPU while rollouts run: its CUDA allocator
+remainder and small non-parameter tensors. Its parameters, buffers and gradients (and optimizer state with
+``optimizer_offload``) are on CPU until the engine sleeps (docs/plan/trl-parameter-offload.md)."""
+
+
+def trl_trainer_offloaded(snapshot: Snapshot) -> bool:
+    """Whether the run's TRL trainer moves to CPU while its colocated rollout engine generates."""
+
+    training = training_seat(snapshot)
+    if training is None or backend_name(training.resolved.get("backend")) != "trl":
+        return False
+    return mapping(training.resolved.get("runtime")).get("parameter_offload") is True
+
+
 def binding_task(snapshot: Snapshot, seat: Seat, architecture: Architecture, draft: Architecture | None = None) -> Task:
     """Describe the load one binding serves in its job.
 
@@ -123,6 +138,7 @@ def binding_task(snapshot: Snapshot, seat: Seat, architecture: Architecture, dra
         context = integer(engine.get("max_model_len")) or 4 * max_tokens
         prompt, completion = context - max_tokens, max_tokens
     trainer_gb = None
+    trainer_resident_gb = None
     lora_rank = None
     if purpose == "rollout":
         training = training_seat(snapshot)
@@ -131,6 +147,10 @@ def binding_task(snapshot: Snapshot, seat: Seat, architecture: Architecture, dra
             lora_rank = integer(update.get("rank"))
         if engine.get("mode") == "colocate":
             trainer_gb = colocated_trainer_gb(architecture, integer(values.get("max_length")) or prompt + completion)
+            if trl_trainer_offloaded(snapshot):
+                # The colocated engine only shares the device with the offloaded remainder; the full trainer
+                # returns once the engine sleeps, so its estimate no longer limits the KV cache.
+                trainer_resident_gb, trainer_gb = trainer_gb, OFFLOADED_TRAINER_GB
     temperature = number(sampling.get("temperature"))
     kv_cache_dtype = engine.get("kv_cache_dtype")
     speculative = mapping(engine.get("speculative_config", engine.get("speculative")))
@@ -141,6 +161,7 @@ def binding_task(snapshot: Snapshot, seat: Seat, architecture: Architecture, dra
         completion,
         temperature if temperature is not None else 1.0,
         colocated_trainer_gb=trainer_gb,
+        trainer_offloaded_from_gb=trainer_resident_gb,
         lora_rank=lora_rank,
         kv_cache_dtype=kv_cache_dtype if isinstance(kv_cache_dtype, str) else "auto",
         reproducible_logprobs=engine.get("batch_invariant") is True,
@@ -181,6 +202,7 @@ def recommendation_payload(
             "prompt_tokens": task.prompt_tokens,
             "completion_tokens": task.completion_tokens,
             "colocated_trainer_gb": task.colocated_trainer_gb,
+            "trainer_offloaded_from_gb": task.trainer_offloaded_from_gb,
         },
         "engine": dict(suggestion.engine),
         "environment": dict(suggestion.environment),

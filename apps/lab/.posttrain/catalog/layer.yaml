@@ -4,6 +4,7 @@ files:
   - algorithm-qualification.yaml
   - current-capsule-qualification.yaml
   - dflash-qualification.yaml
+  - trl-offload-qualification.yaml
   - execution-targets.yaml
   - gemma4-qualification.yaml
   - iwopd-sampling-qualification.yaml

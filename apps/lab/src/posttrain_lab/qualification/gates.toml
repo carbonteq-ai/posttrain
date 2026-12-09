@@ -278,6 +278,32 @@ hypothesis = "The Posttrain 0.5.0 TRL GRPO path starts vLLM with a pinned DFlash
 owner = "posttrain-training"
 replacement_condition = "Promote after a retained two-step run completes on the published 0.5.0 TRL kind on an 8 GB card; replace it with a first-party DFlash drafter gate when one exists for a catalog model that fits the qualification target."
 
+[[gates]]
+id = "trl-grpo-parameter-offload-off-8gb"
+work_package = ".posttrain/work_packages/qwen08b_gsm8k_trl_grpo_offload_off_8gb.yaml"
+job_id = "grpo"
+tier = "experimental"
+state = "candidate"
+job_kind = "train.grpo"
+acceptance = "verifiers-trajectories"
+experiment_family = "trl-parameter-offload"
+hypothesis = "Baseline arm: the 0.5.0 TRL GRPO path completes the same four Qwen3.5-0.8B LoRA updates on an 8 GB RTX 3070 Ti with the trainer resident beside a 256 MiB vLLM KV cache; its losses, grad norms and step times are the reference for the offload-on arm."
+owner = "posttrain-training"
+replacement_condition = "Keep as the reference while the offload-on arm is a candidate; retire with it."
+
+[[gates]]
+id = "trl-grpo-parameter-offload-8gb"
+work_package = ".posttrain/work_packages/qwen08b_gsm8k_trl_grpo_offload_on_8gb.yaml"
+job_id = "grpo"
+tier = "experimental"
+state = "candidate"
+job_kind = "train.grpo"
+acceptance = "verifiers-trajectories"
+experiment_family = "trl-parameter-offload"
+hypothesis = "With runtime.parameter_offload and optimizer_offload the 0.5.0 TRL GRPO path starts vLLM beside an offloaded trainer, moves the trainer to CPU for every rollout and back before every update, and completes four Qwen3.5-0.8B LoRA updates on an 8 GB RTX 3070 Ti with a KV cache six times the offload-off baseline's (qwen08b_gsm8k_trl_grpo_offload_off_8gb)."
+owner = "posttrain-training"
+replacement_condition = "Promote after a retained run on the published 0.5.0 TRL kind matches the offload-off baseline's losses and grad norms; replace it with a self-distillation offload gate on the RTX PRO 6000 when the 4B run is qualified."
+
 # Retired 2026-09-26: its multi-turn-alphabet-sort environment samples greedily, which SAMPO's online-RL checks reject; superseded by the AutomationBench SAMPO gate now kept in the AutomationBench project.
 [[gates]]
 id = "sampo-extended"

@@ -150,6 +150,9 @@ class Task:
     temperature: float = 1.0
     colocated_trainer_gb: float | None = None
     """Device memory the colocated trainer keeps while rollouts run; None for a dedicated engine."""
+    trainer_offloaded_from_gb: float | None = None
+    """The trainer's resident estimate when it moves to CPU during rollouts (``runtime.parameter_offload``);
+    ``colocated_trainer_gb`` is then only what it leaves behind."""
     co_tenant_gb: float = 0.0
     """Device memory other engines of the same job reserve on this target (for example a judge beside rollouts)."""
     reproducible_logprobs: bool = False
@@ -311,6 +314,11 @@ def suggest(hardware: Hardware, architecture: Architecture, task: Task, *, weigh
     workspace = max(0.5, batched_tokens * architecture.hidden_size * 2 * 12 / GIB)
     graphs = max(0.25, min(3.0, 0.04 * weights + 0.02 * task.concurrency))  # sized for the requested demand
     trainer = task.colocated_trainer_gb or 0.0
+    if task.trainer_offloaded_from_gb is not None:
+        notes.append(
+            f"the trainer moves to CPU while rollouts run (runtime.parameter_offload): {trainer:g} GB stays beside the "
+            f"engine instead of about {task.trainer_offloaded_from_gb:g} GB, and that memory goes to the KV cache"
+        )
     others = task.co_tenant_gb
     shared = trainer + others
     reserve = 0.06 * hardware.memory_gb if shared == 0 else 1.0

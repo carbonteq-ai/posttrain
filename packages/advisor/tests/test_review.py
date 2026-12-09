@@ -114,3 +114,36 @@ def test_calculator_reports_the_recorded_kv_capacity(snap) -> None:
     capacity = result.recommendations["rollout_inference"]["current_kv_capacity"]
     assert capacity["source"] == "gpu_memory_utilization" and capacity["tokens"] > 0
     assert any(issue.code == "CALCULATOR_KV_CAPACITY" for issue in result.findings)
+
+
+def test_an_offloaded_trl_trainer_returns_its_memory_to_the_rollout_kv_cache(snap) -> None:
+    engine = {**snap.TUNED, "max_num_seqs": 40, "max_num_batched_tokens": 16_384}
+    resident = review(_snapshot(snap, engine), _load).recommendations["rollout_inference"]
+    snapshot = _snapshot(snap, engine)
+    snapshot["training"]["resolved"]["runtime"] = {"parameter_offload": True, "optimizer_offload": False}
+    offloaded = review(snapshot, _load).recommendations["rollout_inference"]
+
+    resident_memory: Any = resident["memory_gb"]
+    offloaded_memory: Any = offloaded["memory_gb"]
+    task: Any = offloaded["task"]
+    assert task["colocated_trainer_gb"] == 0.5
+    assert task["trainer_offloaded_from_gb"] == resident["task"]["colocated_trainer_gb"]  # type: ignore[index]
+    assert offloaded_memory["trainer"] == 0.5
+    # The engine stays colocated (pinned KV, sleep between updates) and its budget grows by the trainer it no
+    # longer shares the device with.
+    assert offloaded["engine"]["mode"] == "colocate"  # type: ignore[index]
+    assert offloaded["engine"]["sleep_during_optimization"] is True  # type: ignore[index]
+    assert offloaded["engine"]["gpu_memory_utilization"] >= resident["engine"]["gpu_memory_utilization"]  # type: ignore[index]
+    assert (
+        offloaded_memory["kv_cache"] + offloaded_memory["free"] > resident_memory["kv_cache"] + resident_memory["free"]
+    )
+    assert any("runtime.parameter_offload" in note for note in offloaded["notes"])  # type: ignore[union-attr]
+
+
+def test_offload_on_another_backend_keeps_the_resident_trainer_estimate(snap) -> None:
+    snapshot = _snapshot(snap, dict(snap.TUNED))
+    snapshot["training"]["resolved"]["backend"] = "verl@abc"
+    snapshot["training"]["resolved"]["runtime"] = {"parameter_offload": True}
+    task: Any = review(snapshot, _load).recommendations["rollout_inference"]["task"]
+    assert task["trainer_offloaded_from_gb"] is None
+    assert task["colocated_trainer_gb"] > 0.5

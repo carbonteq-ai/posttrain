@@ -48,6 +48,7 @@ from .common import (
     load_tokenizer,
     load_trainable_model,
 )
+from .parameter_offload import TrainerOffload
 from .precision_runtime import require_default_precision
 from .self_distillation_checkpoints import CHECKPOINT_PREFIX, latest_complete_checkpoint
 
@@ -354,8 +355,20 @@ def run_self_distillation(
     recorder = TurnRecorder()
     started = time.monotonic()
     torch = imports["torch"]
+    runtime = request.training.runtime
+    offload = None
+    if runtime.parameter_offload or runtime.optimizer_offload:
+        offload = TrainerOffload(
+            torch, parameters=runtime.parameter_offload, optimizer_state=runtime.optimizer_offload, context=context
+        )
+        offload.track(lambda: (model,), lambda: trainer.optimizer)
+        # vLLM requires its gpu_memory_utilization share free at start; the engine starts resident and the trainer
+        # returns when the round's rollouts end and the engine sleeps.
+        offload.offload()
     with context.phase("runtime_initialization", {"backend": "trl"}):
         host = VllmRolloutHost(request)
+    if offload is not None:
+        offload.bind_engine(host.engine.engine)
     from .online_rl import TrlPolicyGenerator
 
     generator = RecordingGenerator(
@@ -434,6 +447,7 @@ def run_self_distillation(
                 host.load_student(trainer.save_student(policy_dir / f"v{round_number}"))
     finally:
         host.close()
+    offload_summary = offload.emit_summary() if offload is not None else None
     if trainer.global_step < 1:
         raise RuntimeError("self-distillation finished without an optimizer step; no episode was admitted")
     with context.phase("artifact_export", {"backend": "trl"}):
@@ -466,6 +480,7 @@ def run_self_distillation(
                 "trainer_config": config.to_dict(),
                 "rollout_engine": {k: v for k, v in host.engine.engine_kwargs.items() if k != "speculative_config"},
                 "policy_versions": host.engine.history,
+                "trainer_offload": offload_summary,
             },
             indent=2,
             sort_keys=True,

@@ -31,6 +31,7 @@ from .common import (
     load_trainable_model,
     trainer_lifecycle,
 )
+from .parameter_offload import TrainerOffload, parameter_offload_trainer_type
 from .policy_config import (
     _configure_batch_invariance,
     _configure_liger_loss,
@@ -222,6 +223,15 @@ def _run_online_rl(
     # update is saved as a checkpoint before the run finalizes as cancelled.
     update_boundary = UpdateBoundary(controller_state=curriculum.capture_state if curriculum is not None else None)
     trainer_type = update_boundary_trainer_type(trainer_type, update_boundary)
+    runtime = request.training.runtime
+    offload = None
+    if runtime.parameter_offload or runtime.optimizer_offload:
+        offload = TrainerOffload(
+            imports["torch"],
+            parameters=runtime.parameter_offload,
+            optimizer_state=runtime.optimizer_offload,
+            context=context,
+        )
     resolved_job = None
     if resolved_selection:
         from .policy_job import ResolvedTRLJob, job_identity
@@ -305,6 +315,9 @@ def _run_online_rl(
     else:
         callbacks.insert(-2, resolved_job.observation_callback(imports))
 
+    if offload is not None:
+        # Outermost, so the model is off the GPU before the TRL constructor builds the colocated engine.
+        trainer_type = parameter_offload_trainer_type(trainer_type, offload)
     failure: BaseException | None = None
     try:
         with context.phase("runtime_initialization", {"backend": "trl"}):
@@ -357,6 +370,8 @@ def _run_online_rl(
                             role="controller-state",
                         )
                     )
+                if offload is not None:
+                    offload.emit_summary()
                 with context.phase("artifact_export", {"backend": "trl"}):
                     return finish_training(
                         context,

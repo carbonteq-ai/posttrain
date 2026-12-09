@@ -1,0 +1,100 @@
+# TRL trainer parameter offload during colocated rollouts (docs/plan/trl-parameter-offload.md),
+# Posttrain 0.5.0 TRL path, local 8 GB GPU (RTX 3070 Ti). Two arms share one seed, environment,
+# settings and LoRA update:
+#   off: the trainer stays on the GPU beside vLLM; the KV cache is the 256 MiB the precision
+#        runs used on this card (inference/qwen3.5-0.8b-vllm-precision-rollout-bf16@1).
+#   on:  runtime.parameter_offload + optimizer_offload move the trainer (bf16 base, LoRA,
+#        AdamW state) to CPU while vLLM generates; the KV cache takes the ~1.25 GiB it frees.
+# This qualifies the runtime path (engine start beside an offloaded trainer, offload/restore
+# around every rollout, finite updates), not learning.
+training:
+  qwen3.5-0.8b/gsm8k-grpo-offload-4-step-v1:
+    selection_type: grpo-settings
+    revision: "1"
+    loop:
+      max_steps: 4
+      max_length: 640
+      per_device_batch_size: 1
+      gradient_accumulation_steps: 32
+      learning_rate: 0.00004
+      lr_scheduler_type: constant
+      logging_steps: 1
+      checkpoint_steps: 0
+      checkpoint_limit: 1
+      gradient_checkpointing: true
+      seed: 1729
+    num_prompts_per_step: 4
+    num_generations: 8
+    max_prompt_length: 256
+    max_completion_length: 384
+    beta: 0.005
+    importance_sampling_mode: token_truncate
+    importance_sampling_clip_min: null
+    importance_sampling_clip_max: 2.0
+    shuffle_prompts: true
+  training/qwen3.5-0.8b-trl-grpo-offload-off-8gb@1: &trl_offload_training
+    selection_type: training-binding
+    revision: "1"
+    backend: trl@1.20.0.dev2
+    renderer:
+      id: qwen3.5-off-v1
+      model_family: qwen3.5
+      implementation: qwen3.5
+      reasoning_mode: "off"
+    update: {kind: lora, rank: 8, alpha: 16, target_modules: all-linear}
+    target: targets/local-cuda-8gb
+    parallelism: {sequence_length_divisor: 2}
+    runtime: {global_batch_size: 32, devices_per_node: 1, timeout_seconds: 3600}
+    backend_options:
+      use_liger_kernel: false
+      training_precision: bf16
+      dependency_lock: trl-fork@current
+  training/qwen3.5-0.8b-trl-grpo-offload-on-8gb@1:
+    <<: *trl_offload_training
+    runtime:
+      global_batch_size: 32
+      devices_per_node: 1
+      timeout_seconds: 3600
+      parameter_offload: true
+      optimizer_offload: true
+
+inference:
+  inference/qwen3.5-0.8b-vllm-offload-rollout-off-8gb@1:
+    revision: "1"
+    model: models/qwen3.5-0.8b@bf16
+    backend: vllm@0.35.0.post1
+    renderer: qwen3.5-tools@1
+    engine: &trl_offload_engine
+      mode: colocate
+      sleep_during_optimization: true
+      gpu_memory_utilization: 0.37
+      tensor_parallel_size: 1
+      max_model_len: 768
+      max_num_seqs: 32
+      max_num_batched_tokens: 8192
+      enable_prefix_caching: true
+      enable_chunked_prefill: true
+      text_only: true
+      skip_mm_profiling: true
+      kv_cache_memory_bytes: 268435456
+      weight_sync_mode: lora
+      weight_name_prefix: language_model.
+      enforce_eager: false
+      dtype: bfloat16
+    sampling: {max_tokens: 384, temperature: 1.0, top_p: 1.0}
+    target: targets/local-cuda-rollout-8gb
+    purpose: [rollout]
+  inference/qwen3.5-0.8b-vllm-offload-rollout-on-8gb@1:
+    revision: "1"
+    model: models/qwen3.5-0.8b@bf16
+    backend: vllm@0.35.0.post1
+    renderer: qwen3.5-tools@1
+    engine:
+      <<: *trl_offload_engine
+      # vLLM checks this share is free at engine start; the trainer is on CPU then.
+      gpu_memory_utilization: 0.55
+      # 256 MiB plus the ~1.25 GiB the offloaded trainer frees (1.46 GiB measured).
+      kv_cache_memory_bytes: 1610612736
+    sampling: {max_tokens: 384, temperature: 1.0, top_p: 1.0}
+    target: targets/local-cuda-rollout-8gb
+    purpose: [rollout]
