@@ -60,11 +60,13 @@ class FakeTrainer:
     repetition_penalty: float = 1.0
     args: SimpleNamespace = SimpleNamespace(generation_kwargs=None)
 
-    def _generate_single_turn(self, prompt_ids, generation_config, extra):
+    def _generate_single_turn(self, prompt_ids, generation_config, extra, num_generations):
         assert prompt_ids == [[1, 2]]
         assert generation_config is None
         assert extra == {}
-        return [[3, 4]], [[-0.1, -0.2]]
+        assert num_generations == 1
+        # TRL 1.20 also returns the sampling mask.
+        return [[3, 4]], [[-0.1, -0.2]], None
 
 
 class BatchFakeTrainer:
@@ -78,13 +80,15 @@ class BatchFakeTrainer:
     def __init__(self) -> None:
         self.prompt_batches: list[list[list[int]]] = []
 
-    def _generate_single_turn(self, prompt_ids, generation_config, extra):
+    def _generate_single_turn(self, prompt_ids, generation_config, extra, num_generations):
         self.prompt_batches.append(prompt_ids)
         assert generation_config is None
         assert extra == {}
+        assert num_generations == 1
         return (
             [[3, 4] for _prompt_ids in prompt_ids],
             [[-0.1, -0.2] for _prompt_ids in prompt_ids],
+            None,
         )
 
 
@@ -209,11 +213,11 @@ class BlockingFakeTrainer(BatchFakeTrainer):
         self.entered = threading.Event()
         self.release = threading.Event()
 
-    def _generate_single_turn(self, prompt_ids, generation_config, extra):
+    def _generate_single_turn(self, prompt_ids, generation_config, extra, num_generations):
         self.entered.set()
         if not self.release.wait(timeout=5):
             raise TimeoutError("test did not release the blocking trainer")
-        return super()._generate_single_turn(prompt_ids, generation_config, extra)
+        return super()._generate_single_turn(prompt_ids, generation_config, extra, num_generations)
 
 
 def test_trl_checkpoint_steps_zero_disables_recovery_saves(tmp_path: Path) -> None:
@@ -270,9 +274,11 @@ def test_resolved_generator_requires_native_sampler_scores_and_opts_in(monkeypat
         TrlPolicyGenerator(FakeTrainer(), object(), QWEN_35_2B, profile, _training(), retain_generation_logprobs=True)
 
     class ReceiptTrainer(FakeTrainer):
-        def _generate_single_turn(self, prompt_ids, generation_config, extra, *, return_generation_logprobs=False):
+        def _generate_single_turn(
+            self, prompt_ids, generation_config, extra, num_generations, *, return_generation_logprobs=False
+        ):
             assert return_generation_logprobs is True
-            return super()._generate_single_turn(prompt_ids, generation_config, extra)
+            return super()._generate_single_turn(prompt_ids, generation_config, extra, num_generations)
 
     generator = TrlPolicyGenerator(
         ReceiptTrainer(), object(), QWEN_35_2B, profile, _training(), retain_generation_logprobs=True
@@ -319,11 +325,11 @@ def test_trl_lfm_tool_cycle_keeps_sampled_prefix_and_appends_only_new_tool_messa
             return [4]
 
     class LfmTrainer(FakeTrainer):
-        def _generate_single_turn(self, prompt_ids, generation_config, extra):
+        def _generate_single_turn(self, prompt_ids, generation_config, extra, num_generations):
             assert prompt_ids == [[1, 2, 3, 4, 10, 20, 21]]
             assert generation_config is None
             assert extra == {}
-            return [[3, 4]], [[-0.1, -0.2]]
+            return [[3, 4]], [[-0.1, -0.2]], None
 
     renderer = LfmRenderer()
     monkeypatch.setattr("posttrain.train.backends.trl.online_rl.create_renderer", lambda *args: renderer)
@@ -607,10 +613,10 @@ def test_trl_generator_attributes_prefilled_lfm_thought_with_real_renderer(monke
     sampled = tokenizer.encode("I should answer briefly.</think>Four.<|im_end|>", add_special_tokens=False)
 
     class ThinkingTrainer(FakeTrainer):
-        def _generate_single_turn(self, prompt_ids, generation_config, extra):
+        def _generate_single_turn(self, prompt_ids, generation_config, extra, num_generations):
             # LFM2.5-2.6B prefills <think> at the end of its generation prompt.
             assert tokenizer.decode(prompt_ids[0][-1:]) == "<think>"
-            return [sampled], [[-0.1] * len(sampled)]
+            return [sampled], [[-0.1] * len(sampled)], None
 
     generator = TrlPolicyGenerator(
         ThinkingTrainer(),
@@ -631,3 +637,13 @@ def test_trl_generator_attributes_prefilled_lfm_thought_with_real_renderer(monke
         tokenizer.encode("I should answer briefly.</think>", add_special_tokens=False)
     )
     assert "</think>" not in str(result.message.get("content"))
+
+
+def test_policy_generator_matches_the_pinned_trl_single_turn_contract() -> None:
+    """The gateway calls GRPOTrainer._generate_single_turn; fakes above mirror this signature."""
+    import inspect
+
+    trl = pytest.importorskip("trl")
+    parameters = inspect.signature(trl.GRPOTrainer._generate_single_turn).parameters
+    assert list(parameters)[:5] == ["self", "prompt_ids", "images", "multimodal_fields", "num_generations"]
+    assert "return_generation_logprobs" in parameters

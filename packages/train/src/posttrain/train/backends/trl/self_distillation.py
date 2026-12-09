@@ -118,9 +118,12 @@ class VllmRolloutHost:
         prompts: list[list[int]],
         images: Any = None,
         kwargs: Any = None,
+        num_generations: int = 1,
         *,
         return_generation_logprobs: bool = True,
     ) -> tuple[list[list[int]], list[list[float]] | None]:
+        if num_generations != 1:
+            raise ValueError("the self-distillation policy generator samples one completion per prompt")
         del images, kwargs
         results = self.engine.generate(prompts, self.sampling)
         return [ids for ids, _ in results], (
