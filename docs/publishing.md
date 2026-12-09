@@ -131,6 +131,58 @@ Three version traps, all important:
   explicitly attested metadata transition from the same accepted source,
   dependency locks, package set, and OCI manifest.
 
+## Optimized release path (target: under 30 minutes of waiting)
+
+Do everything that can run on a workstation before reserving CI or the
+protected runner. CI should confirm, not discover. With the steps below a
+release waits on one Quality run (about 6 minutes) and a candidate whose image
+step reuses every image (seconds), instead of a 17-23 minute rebuild and
+repeated CI rounds. Use a dedicated worktree on the `codex/*` release branch
+with its own `.venv`.
+
+1. **Sync like CI**, so the local suite sees the same packages:
+   `uv sync --locked --all-packages --group dev --extra trl --python 3.13`.
+   A plain `--all-packages` sync drops `torch` and the TRL tests fail to
+   collect.
+2. **Run the release tool from this worktree's source**:
+   `PYTHONPATH=$PWD/apps/release/src uv run --no-sync posttrain-release ...`.
+   A shared `.venv` can import another checkout's `posttrain_release`, which
+   then stages or checks the wrong tree.
+3. **Set the version, write the CHANGELOG and commit both before staging.**
+   `posttrain-release stage` copies committed files only; an uncommitted
+   `prepare X.Y.Z` stages the previous version.
+4. **Ladder, release check and staged build**: ruff, `ruff format --check`,
+   pyright, `lint-imports`, pytest, `git diff --check`,
+   `posttrain-release check`, `posttrain-release lock-runtime-dependencies
+   --check`, then `posttrain-release stage` and `uv build --all-packages
+   --no-sources` in the staged tree, and confirm every wheel pins its siblings
+   at `==X.Y.Z`.
+5. **Run the external-consumer tests locally** with the CI mirror wheels.
+   They install the built wheels without the lock, so they catch a dependency
+   that released a breaking version since the lock was made (Typer 0.29
+   removed `Option(click_type=...)` during 0.5.0). Download each
+   `CARBONTEQ_*_WHEEL_URL` from `.github/workflows/quality.yml` (the
+   causal-conv1d URL keeps its `%2B`), then:
+   `POSTTRAIN_CONSUMER_EXTRA_WHEELS=<wheel>:<wheel>:... uv run --no-sync
+   pytest -q tests/consumer` (about 6 minutes).
+6. **Publish images locally when `images plan` shows any `build`** (step 7 of
+   the sequence below), and commit the regenerated `published.toml`. Re-run
+   `images plan` at the final head: every entry should be `reuse-remote`.
+7. **Qualify a real GPU job per changed training path** on the local 8 GB card
+   before dispatch (for example a two-step TRL GRPO and a veRL job). Unit
+   fakes that copy an upstream signature cannot catch an upstream signature
+   change; 0.5.0's TRL 1.20 contract break showed up only in a real run.
+   A qualification must produce nonzero rewards and gradients, not only exit 0.
+8. **Push once, then read the real CI state.** A long "pending" in the pull
+   request's check summary can hide earlier failed runs. Use
+   `gh run list --branch <branch>` and read each conclusion, and cancel runs
+   for superseded heads.
+9. **Make every source change before dispatching.** The final workflow rejects
+   non-release-only differences from the candidate source, so even a docs fix
+   after the candidate costs a new RC.
+10. **Dispatch the candidate** as described below, with workflow ref and
+    `source_ref` set to the same branch.
+
 ## Trust and release protocol
 
 Do this **before** publishing a candidate or cutting the final tag. Candidate
@@ -468,6 +520,14 @@ hashes. No promotion rebuilds, re-uploads, or runs fork source.
   may render `X.Y.Z`, and its promotion receipt must bind the RC and final
   receipts.
 - **Do not overwrite a failed candidate.** Allocate the next immutable RC.
+- **Fork lifecycle changes need a real consumer run.** A maintained-fork port
+  can rename a method that a fork-only path still calls; the fork's own test
+  may patch the old name and pass. Pin the fork, rebuild the kinds and run a
+  real job before calling the fork qualified.
+- **A queued local job waits on the previous holder's evidence.** A cancelled
+  or finished run keeps the host placement in `terminal_pending_evidence`
+  until `posttrain run reconcile <run-id>` runs from the checkout that
+  submitted it. `posttrain workers` shows the holder.
 - **Do not call an RC final or rename it.** `X.Y.ZrcN` remains development
   evidence; `X.Y.Z` is a separately attested metadata rendering.
 - **Do not assume an older LAN tag is the new base.** Confirm the digest
