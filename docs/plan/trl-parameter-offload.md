@@ -24,13 +24,22 @@ KV budget (`kv_cache_memory_bytes` or `gpu_memory_utilization`) can then be rais
 
 - [x] (2026-12-09) Read the TRL backend, the TRL fork 1.20.0.dev2 (`/home/hammad/projects/trl-sdpo`, commit
   `ef3e0375`), vLLM fork `e7fc2e7b` start-up memory check, the advisor calculator, and the lab qualification pattern.
-- [ ] Offload controller and engine hooks (`packages/train/src/posttrain/train/backends/trl/parameter_offload.py`).
-- [ ] Request validation of the opt-in (`packages/train/src/posttrain/train/requests.py`).
-- [ ] Wire into GRPO-family online RL (`policy_optimization.py`) and self-distillation (`self_distillation.py`).
-- [ ] Advisor: offloaded trainer residual in `binding_task` (`packages/advisor/src/posttrain/advisor/review.py`).
-- [ ] Unit tests; validation ladder.
-- [ ] Lab work packages (offload off and on), gate, docs.
-- [ ] GPU qualification on the local 8 GB card: off vs on.
+- [x] (2026-12-09) Offload controller and engine hooks (`packages/train/src/posttrain/train/backends/trl/parameter_offload.py`).
+- [x] (2026-12-09) Request validation of the opt-in (`packages/train/src/posttrain/train/requests.py`).
+- [x] (2026-12-09) Wired into GRPO-family online RL (`policy_optimization.py`) and self-distillation (`self_distillation.py`).
+- [x] (2026-12-09) Advisor: offloaded trainer residual in `binding_task`; CLI `settings suggest --trainer-offload`.
+- [x] (2026-12-09) Unit tests (23 in `packages/train/tests/test_trl_parameter_offload.py`, 2 advisor); ruff, pyright 0
+  errors, lint-imports 9/9. Train/advisor suites with TRL installed (release venv, these sources first on
+  `PYTHONPATH`): 1,243 passed, 1 environmental failure (that venv carries TRL 1.20.0.dev3, not the dev2 pin).
+- [x] (2026-12-09) Direct real-model check (no vLLM, 8 GB card): Qwen3.5-0.8B LoRA after two AdamW steps, 1.46 GiB
+  offloaded, 0.016 GiB left allocated, offload 0.18 s / restore 0.15 s (first offload 0.43 s while pinning), parameters
+  and optimizer state bit-identical, next step trains.
+- [x] (2026-12-09) Lab catalog `apps/lab/.posttrain/catalog/trl-offload-qualification.yaml`, work packages
+  `qwen08b_gsm8k_trl_grpo_offload_{off,on}_8gb.yaml`, gates `trl-grpo-parameter-offload-off-8gb` and
+  `trl-grpo-parameter-offload-8gb`; commit `48806378`.
+- [x] (2026-12-09) TRL docs section (`docs/tooling/trl/README.md`) and CHANGELOG 0.5.0 entry.
+- [x] (2026-12-09) GPU qualification on the local 8 GB card, published 0.5.0 TRL kind (TRL 1.20.0.dev3): off run
+  `eec94050`, on run `3a8155bf`; both four updates, succeeded (numbers in Outcomes).
 
 ## Surprises & Discoveries
 
@@ -73,7 +82,20 @@ KV budget (`kv_cache_memory_bytes` or `gpu_memory_utilization`) can then be rais
 
 ## Outcomes & Retrospective
 
-(To be written at completion.)
+Offload works in the 0.5.0 TRL path and trains as before. On the RTX 3070 Ti 8 GB with Qwen3.5-0.8B LoRA r8 GRPO on
+GSM8K (four updates of 32 rollouts, same seed): the off arm (`eec94050`, 256 MiB KV) had 2,583 KV tokens at 0.78 peak
+usage and ran 273.8 s; the on arm (`3a8155bf`, parameter and optimizer offload, 1.5 GiB KV) had 15,850 KV tokens (6.1x)
+at 0.12 peak usage and ran 275.3 s. Step times were 62-79 s off against 65-73 s on; device memory plateaued near 4.9 GB
+in both, so the KV cache took the trainer's place. Grad norms were 4.64/0.53/0.30/0.34 off and 4.31/0.38/0.33/0.37 on;
+the sampler-trainer mean log-prob gap 0.0196/0.0126/0.0113/0.0123 off and 0.0182/0.0128/0.0118/0.0125 on, with the
+importance-sampling ratio 1.000 in both, so the restored trainer scores tokens exactly as a resident one (rollouts
+differ between arms because vLLM sampling depends on KV size and scheduling, so per-step losses differ by sampling
+noise). Offload costs about 0.2 s each way per rollout call for this model (1.46 GiB at PCIe speed).
+
+Remaining: asynchronous `rollout_execution` (its `AsyncLLM` is private to the fork's session) and QLoRA are rejected;
+the 4B self-distillation run on the RTX PRO 6000 has not been run with offload yet. Both runs logged a CUDA
+`cumem_allocator` "invalid argument" and a process-group `ValueError` after the success record, during interpreter
+teardown; they predate this change (the same vLLM teardown) and did not affect results.
 
 ## Context and Orientation
 

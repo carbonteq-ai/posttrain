@@ -823,6 +823,64 @@ is not also float16. The fork itself is unchanged; see
 `docs/plan/fp16-training-precision.md` for the offline mismatch matrix and the
 training-arm evidence.
 
+## Trainer parameter offload during colocated rollouts
+
+A colocated TRL job keeps the trainer's own copy of the base weights (plus LoRA
+and optimizer state) on the GPU next to vLLM's copy, although the trainer is
+idle while vLLM generates. The backend-neutral training-binding keys that veRL
+already uses select an offload for TRL too:
+
+    runtime:
+      parameter_offload: true   # parameters, buffers and gradients
+      optimizer_offload: true   # optimizer state (large only for full updates)
+
+Posttrain (no fork change) wraps the colocated engine instance's `wake_up` and
+`sleep`. A wake that restores the KV cache (`tags` with `kv_cache`, or none)
+first copies the trainer's tensors into reusable pinned host buffers and empties
+the CUDA cache; `sleep` first lets vLLM release its memory and then copies them
+back. A weights-only wake (weight synchronization) leaves the trainer in place.
+The trainer copy and the KV cache are therefore never resident together, and
+`Parameter` objects keep their identity, so optimizer references, tied weights
+and adapters stay valid and restored values are bit-identical. Because vLLM
+checks at start that `gpu_memory_utilization` x device memory is free, GRPO
+builds its engine with the trainer already offloaded; self-distillation
+offloads before starting its `LoRARolloutEngine`. The job records
+`trainer_parameter_offload_started` and `trainer_parameter_offload_summary`
+events (bytes moved, transition seconds, allocator memory while offloaded).
+
+Supported: GRPO-family online RL (GRPO, DAPO, OLMo 3, SAMPO, GDPO, CAPO) with a
+colocated vLLM rollout in batch request mode and `sleep_during_optimization:
+true`, and `train.self_distill`. Rejected when the request is built: server mode,
+sleep disabled, asynchronous `rollout_execution` (its engine is private to the
+fork's session; follow-up), QLoRA (bitsandbytes 4-bit parameters cannot move
+with `.to`), more than one trainer process or rollout tensor parallelism, and
+SFT, DPO and on-policy distillation (no colocated rollout engine). Each
+offload/restore costs a PCIe copy per rollout call; with batch request mode a
+multi-turn environment wakes and sleeps vLLM per turn, so the trainer moves per
+turn too.
+
+Raise the rollout KV budget (`kv_cache_memory_bytes`, or
+`gpu_memory_utilization` for the start-up check) by what the trainer frees.
+`posttrain settings suggest --work-package` does this when the training seat
+records TRL with `runtime.parameter_offload`: the colocated trainer counts as
+0.5 GB instead of the full estimate; `posttrain settings suggest --purpose
+rollout --trainer-offload` does the same for ad-hoc questions.
+
+Qualification (`trl-grpo-parameter-offload-off-8gb` and
+`trl-grpo-parameter-offload-8gb` in the Lab gates; plan
+`docs/plan/trl-parameter-offload.md`), 2026-12-09, local RTX 3070 Ti 8 GB,
+published 0.5.0 TRL kind, Qwen3.5-0.8B LoRA r8 GRPO on GSM8K, four updates of
+32 rollouts, same seed. Off (run `eec94050`): 256 MiB KV, 2,583 tokens, peak
+usage 0.78, 273.8 s. On (run `3a8155bf`, parameter and optimizer offload):
+1.5 GiB KV, 15,850 tokens (6.1x), peak usage 0.12, 275.3 s; step times
+62-79 s against 65-73 s; device memory plateaus about 4.9 GB in both, so the
+KV cache took the trainer's place. Grad norms 4.64/0.53/0.30/0.34 off against
+4.31/0.38/0.33/0.37 on, and the sampler-trainer mean log-prob gap
+0.0196/0.0126/0.0113/0.0123 against 0.0182/0.0128/0.0118/0.0125 (IS ratio
+1.000 in both): the restored trainer scores tokens as before. A direct
+real-model check measured 1.46 GiB moved, 16 MiB left allocated, 0.18 s
+offload and 0.15 s restore with bit-identical parameters and AdamW state.
+
 ## Native MTP and TurboQuant rollouts
 
 The release standardizes both controls through the same

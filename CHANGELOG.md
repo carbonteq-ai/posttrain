@@ -25,6 +25,17 @@ their own project.
 - An 8 GB variant of the veRL release qualification
   (`training/qwen3.5-0.8b-verl-grpo-capsule-lora-8gb@2`). It uses a 256 MB
   weight-sync bucket and FSDP parameter and optimizer offload.
+- TRL trainer parameter offload: `runtime.parameter_offload` and
+  `runtime.optimizer_offload` (the keys veRL already uses) move a GRPO-family
+  or self-distillation trainer's parameters and optimizer state to CPU while
+  its colocated vLLM engine holds the KV cache, and back when the engine
+  sleeps, so the rollout KV budget can grow by the freed memory. Requests
+  reject it without a colocated, sleeping, batch-mode vLLM rollout, with QLoRA,
+  with more than one process, or for techniques without a rollout engine.
+  `posttrain settings suggest` sizes the KV cache against the offloaded
+  remainder (`--trainer-offload` for ad-hoc use). Qualified on an 8 GB card
+  with Qwen3.5-0.8B LoRA GRPO: a 6.1x larger KV cache at the same step time,
+  grad norms and sampler-trainer log-prob gap as the resident trainer.
 - DFlash speculative rollouts in the TRL GRPO path, with a drafter pinned by
   repository and full commit (as for DSpark); serve requires a draft model for
   DFlash too. Qualified with LFM2.5-1.2B on an 8 GB card: two updates with
