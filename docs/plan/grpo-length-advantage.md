@@ -54,7 +54,12 @@ target share remain settings. No new seat.
 - [ ] Milestone 1: per-turn reasoning counts on `AgenticTurn` and per-round measurement metrics.
 - [ ] Milestone 2: settings and the pure `length_advantages` function with tests.
 - [ ] Milestone 3: token-scoped integration in the resolved scalar credit, telemetry, validation ladder, commit.
-- [ ] Milestone 4: runner A/B on the workstation (same rule in the experiment runner) against the step-bonus run.
+- [x] (2026-12-09 08:55) Milestone 4 code: runner patches for arm 44 (`length_advantages`, `reasoning_mask`,
+  per-position advantages in `pg_sequence`/`episode_loss`, flags `--online-grpo-length-adv-*`), floor 333 tokens per
+  turn (25th percentile of checkpoint 10's safe successes, arm 41 round 1), 7 tests pass. Snapshot:
+  `../automationbench-posttrain/scripts/experiments/length-advantage-arm44/`.
+- [ ] Milestone 4 run: on a RunPod RTX PRO 6000 via the ai-infra dstack fleet (user, 2026-12-09), against the
+  step-bonus run.
 - [ ] Milestone 5: the Posttrain run once 0.5.0 job images exist.
 
 ## Surprises & Discoveries
