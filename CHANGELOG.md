@@ -78,6 +78,10 @@ their own project.
 
 ### Fixed
 
+- The CLI runs on Typer 0.29, which removed `Option(click_type=...)`: a fresh
+  install resolved Typer 0.29 and every command failed to start. Fixed option
+  choices (`--template`, `--mode`, `--format`, `--default-provider`) are
+  `Literal` types, which Typer 0.25 through 0.29 validate and list the same way.
 - TRL GRPO rollouts on TRL 1.20: the policy gateway called
   `GRPOTrainer._generate_single_turn` with the 1.12 signature, so every
   episode failed with a 502. It now passes `num_generations` and reads the

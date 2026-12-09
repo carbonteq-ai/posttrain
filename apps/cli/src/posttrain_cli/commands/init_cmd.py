@@ -5,17 +5,14 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated
 
-import click
 import typer
 from posttrain.common import ContractError
 
-from ..constants import TEMPLATE_CHOICES
+from ..constants import TemplateChoice
 from ..context import CliState
 from ..output import emit
 from ..project import layout_payload
 from ..scaffolding.init_project import initialize, install_starter
-
-TEMPLATE_CHOICE = click.Choice(TEMPLATE_CHOICES)
 
 
 def register(app: typer.Typer) -> None:
@@ -31,10 +28,9 @@ def register(app: typer.Typer) -> None:
             typer.Option("--project-id", help="lowercase stable project identity; defaults from PATH"),
         ] = None,
         template: Annotated[
-            str | None,
+            TemplateChoice | None,
             typer.Option(
                 "--template",
-                click_type=TEMPLATE_CHOICE,
                 help="create and install a runnable starter project",
             ),
         ] = None,

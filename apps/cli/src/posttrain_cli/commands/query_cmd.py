@@ -11,17 +11,16 @@ import re
 from pathlib import Path
 from typing import Annotated, Any
 
-import click
 import typer
 import yaml
 from posttrain.common import ContractError
 
+from ..constants import QueryFormat
 from ..context import CliState
 from ..output import emit
 from ..tracking_config import project_observatory_settings
 
 _FILTER = re.compile(r"^\s*([a-z][a-z0-9_.]*)\s*(>=|<=|!=|>|<|=)\s*(.*?)\s*$")
-FORMAT_CHOICE = click.Choice(("table", "csv", "json"))
 
 _LIST_HELP = "comma-separated; repeatable"
 
@@ -222,7 +221,7 @@ def register(app: typer.Typer) -> None:
         file: Annotated[
             Path | None, typer.Option("--file", "-f", help="a YAML or JSON query", exists=True, dir_okay=False)
         ] = None,
-        output_format: Annotated[str, typer.Option("--format", click_type=FORMAT_CHOICE)] = "table",
+        output_format: Annotated[QueryFormat, typer.Option("--format")] = "table",
     ) -> None:
         if ctx.invoked_subcommand is not None:
             return

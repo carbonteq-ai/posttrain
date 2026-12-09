@@ -79,7 +79,8 @@ def _candidate_manifest():
 def test_job_help_exposes_product_path_not_compatibility_flags(capsys) -> None:
     for command in ("plan", "pack", "run"):
         assert main(["job", command, "--help"]) == 0
-        help_text = capsys.readouterr().out
+        # Compare words, not Typer's release-specific wrapping.
+        help_text = " ".join(capsys.readouterr().out.split())
         assert "--entry" in help_text
         assert "--project-package" in help_text
         assert "--source-include" in help_text
@@ -89,7 +90,7 @@ def test_job_help_exposes_product_path_not_compatibility_flags(capsys) -> None:
         assert "selected execution-target id" in help_text
         assert "selected job-kind runtime" in help_text
         if command != "pack":
-            assert "[local|dstack]" in help_text
+            assert "local|dstack" in help_text  # Typer brackets it [..] before 0.29, <..> after
             assert "[tool.posttrain.execution] provider" in help_text
             assert "durable run identity" in help_text
             assert "idempotency namespace" in help_text
