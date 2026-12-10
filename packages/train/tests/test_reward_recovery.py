@@ -106,6 +106,8 @@ def test_goal_credit_off_and_unselected_turn_outcomes_preserve_the_recovery_dige
     legacy.pop("potential_gamma")
     legacy.pop("potential_alpha")
     legacy.pop("potential_beta")
+    legacy.pop("potential_prior_strength")
+    legacy.pop("harm_turn_credit")
     legacy.pop("policy_updates")
     legacy["loop"].pop("max_steps")
     legacy.pop("kl_reference") if legacy.get("kl_reference") == "start" else None

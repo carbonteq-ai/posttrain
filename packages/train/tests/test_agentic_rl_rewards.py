@@ -487,3 +487,54 @@ def test_progress_and_potential_settings_are_validated():
         sampo(turn_advantage="critic")
     with pytest.raises(ValueError, match="potential_gamma"):
         sampo(potential_gamma=0.0)
+
+
+def test_td_turn_credit_does_not_recount_the_shared_start_outcome():
+    """All attempts start from the same state: under "return" the first turn's credit repeats the
+    outcome; under "td" a first turn that changed nothing gets only its transition value."""
+
+    common = dict(outcome_reward=None, length_bonus=None, turn_anchor="progress", discount_gamma=1.0)
+    win = _turned("t", 0, 1.0, [(0.0, (), 0.0), (1.0, ("g1",), 0.0)], success=1.0)
+    lose = _turned("t", 1, 0.0, [(0.0, (), 0.0), (0.0, (), 0.0)], success=0.0)
+    rows = [win, lose, lose, lose]
+    ret = compute_sampo_advantages(sampo(**common, turn_advantage="return"), ["t"] * 4, rows)
+    td = compute_sampo_advantages(sampo(**common, turn_advantage="td"), ["t"] * 4, rows)
+    episode = [1.0 - 0.25, -0.25, -0.25, -0.25]
+    # "return": turn 0 of the winner adds its future return's deviation on top of the episode credit.
+    assert ret.token_advantages[0][0] - episode[0] > 0.5
+    # "td": the winner's idle first turn moves to the same progress state as the losers' first turns
+    # (nothing reached yet), so it differs from them only through the next state's value.
+    assert ret.turn_advantages[0][0] > 0 and td.turn_advantages[0][0] == 0.0
+    assert abs(td.token_advantages[0][0] - episode[0]) < abs(ret.token_advantages[0][0] - episode[0])
+    # The goal-reaching turn of the winner gets positive turn-level credit under both.
+    assert td.token_advantages[0][1] > episode[0]
+
+
+def test_prior_strength_shrinks_singleton_state_values():
+    from posttrain.train.sampo_advantages import _state_value
+
+    baseline = {0: 1.0, 1: 0.2}
+    single = [(0, 1, 2.0)]
+    assert _state_value(single, baseline, 0.0) == 2.0
+    assert _state_value(single, baseline, 2.0) == pytest.approx((2.0 + 2.0 * 0.2) / 3)
+
+
+def test_harm_cap_keeps_a_harmful_turn_at_or_below_minus_its_debit():
+    common = dict(
+        outcome_reward=None,
+        length_bonus=None,
+        turn_anchor="progress",
+        turn_advantage="td",
+        discount_gamma=1.0,
+        potential_beta=2.0,
+    )
+    # A turn that reaches a goal and does harm in the same step, in the best attempt.
+    mixed = _turned("t", 0, 1.0, [(1.0, ("g1",), 0.5), (0.0, (), 0.0)], success=1.0)
+    other = _turned("t", 1, 0.0, [(0.0, (), 0.0), (0.0, (), 0.0)], success=0.0)
+    rows = [mixed, other, other, other]
+    net = compute_sampo_advantages(sampo(**common), ["t"] * 4, rows)
+    capped = compute_sampo_advantages(sampo(**common, harm_turn_credit="non_positive"), ["t"] * 4, rows)
+    episode = 0.75
+    assert net.token_advantages[0][0] - episode > -0.5  # net credit can be positive or mild
+    assert capped.token_advantages[0][0] - episode <= -0.5 + 1e-12
+    assert capped.token_advantages[0][1] == pytest.approx(net.token_advantages[0][1])  # other turns unchanged

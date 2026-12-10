@@ -54,6 +54,13 @@ advantages, SAMPO's `outcome_reward` / `length_bonus`, `SAMPOSettings.policy_rat
   `turn_advantage` ("return" | "potential", with `potential_gamma`, `potential_alpha`,
   `potential_beta`); `sampo_advantages.progress_identities`; tests include a hand-computed PGPO
   example. Train + jobs: 1348 passed, 78 skipped.
+- [x] (2026-12-11 05:30) Credit-assignment fixes from an offline audit of recorded attempts:
+  `turn_advantage: td` (transition credit only), `potential_prior_strength` (shrink rarely visited
+  state values to the position baseline) and `harm_turn_credit: non_positive`. Offline, on 40 recorded
+  SAMPO attempts scored with this code: first-turn credit no longer copies the outcome (correlation
+  0.80 -> 0.00), do-nothing turns in successful attempts 0.48 -> 0.05, harmful turns negative 92%
+  (mean turn-level -0.52), goal turns positive 77%, goal-vs-other gap inside failed attempts +0.29
+  (td, beta 2, prior 2). Train + jobs: 1351 passed.
 - [ ] Full validation ladder on the branch; then the experiments in the project plan.
 
 ## Surprises & Discoveries
@@ -129,6 +136,13 @@ advantages, SAMPO's `outcome_reward` / `length_bonus`, `SAMPOSettings.policy_rat
   are added back into each turn's step reward, so the per-turn reward is unchanged and only grouping
   differs.
   Date/Author: 2026-12-11, Claude.
+
+- Observation: GiGPO's return-based turn advantage counts the outcome twice where a turn's anchor
+  group is the whole prompt group (every first turn) or where a state is visited once (its value is
+  that attempt's own return), and gives large credit to turns that changed nothing in successful
+  attempts. Evidence: on the SAMPO 10-task run's 40 recorded attempts, first-turn turn-level credit
+  correlated +0.83 with the episode credit, and idle turns in successful attempts carried |0.44|.
+  Repeated identical tool calls were 1% of calls, so the inflation is not looping.
 
 ## Outcomes & Retrospective
 

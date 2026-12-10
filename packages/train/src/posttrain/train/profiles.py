@@ -585,10 +585,20 @@ class SAMPOSettings:
     # return of the group's turns from it; a turn's transition value r + gamma * potential(next)
     # - potential(current) (0 after the last turn) is centred in its anchor group and weighted
     # by potential_beta * (1 - group success rate) ** potential_alpha.
-    turn_advantage: Literal["return", "potential"] = "return"
+    # "td" keeps only the transition term: a turn is judged by its own reward plus the change in
+    # state value, centred in its anchor group, so the episode outcome (already in the episode
+    # advantage) is not counted again through the turn's future return.
+    turn_advantage: Literal["return", "potential", "td"] = "return"
     potential_gamma: float = 1.0
     potential_alpha: float = 2.0
     potential_beta: float = 1.0
+    # Pseudo-visits pulling a state's value towards the mean return of the group's turns at the
+    # same position: a state only one attempt visited otherwise takes that attempt's own return
+    # as its value, which re-introduces its outcome. 0 is PGPO's plain mean.
+    potential_prior_strength: float = 0.0
+    # "non_positive": a turn whose harm debit is positive gets at most 0 turn-level credit, minus
+    # its harm debit, even if it also reached a goal. Needs per-turn harm outcomes.
+    harm_turn_credit: Literal["net", "non_positive"] = "net"
 
     def __post_init__(self) -> None:
         _validate_settings(self.id, self.revision)
@@ -596,8 +606,12 @@ class SAMPOSettings:
             raise ValueError("SAMPO requires positive prompt groups and at least two generations")
         if self.turn_anchor not in {"observation", "progress"}:
             raise ValueError("SAMPO turn_anchor must be 'observation' or 'progress'")
-        if self.turn_advantage not in {"return", "potential"}:
-            raise ValueError("SAMPO turn_advantage must be 'return' or 'potential'")
+        if self.turn_advantage not in {"return", "potential", "td"}:
+            raise ValueError("SAMPO turn_advantage must be 'return', 'potential' or 'td'")
+        if self.harm_turn_credit not in {"net", "non_positive"}:
+            raise ValueError("SAMPO harm_turn_credit must be 'net' or 'non_positive'")
+        if not math.isfinite(self.potential_prior_strength) or self.potential_prior_strength < 0:
+            raise ValueError("SAMPO potential_prior_strength must be finite and non-negative")
         if self.turn_anchor == "progress" and (self.goal_credit != "none" or self.anchor_fallback != "none"):
             raise ValueError("SAMPO progress anchors replace goal credit and the anchor fallback")
         if not 0 < self.potential_gamma <= 1 or not math.isfinite(self.potential_gamma):

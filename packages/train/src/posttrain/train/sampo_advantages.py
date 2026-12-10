@@ -290,12 +290,18 @@ def compute_sampo_advantages(
 
     potential_advantages = [[0.0] * len(rollout.turns) for rollout in rollouts]
     potential_weights: list[float] = []
-    if settings.turn_advantage == "potential":
+    if settings.turn_advantage in {"potential", "td"}:
+        prior_strength = settings.potential_prior_strength
         for group_index, indices in enumerate(grouped_indices):
             members = {key: values for key, values in anchors.items() if key[0] == group_index}
-            potential = {
-                key: math.fsum(value for _, _, value in values) / len(values) for key, values in members.items()
-            }
+            # Position baseline: mean return of the group's turns at each turn index.
+            at_position: dict[int, list[float]] = defaultdict(list)
+            for rollout_index in indices:
+                for turn_index, value in enumerate(returns_by_rollout[rollout_index]):
+                    at_position[turn_index].append(value)
+            baseline = {position: math.fsum(values) / len(values) for position, values in at_position.items()}
+
+            potential = {key: _state_value(values, baseline, prior_strength) for key, values in members.items()}
             identity_of: dict[tuple[int, int], tuple[int, str]] = {
                 (rollout_index, turn_index): key
                 for key, values in members.items()
@@ -314,7 +320,11 @@ def compute_sampo_advantages(
                     delta = reward + settings.potential_gamma * following - potential[current]
                     transitions[current].append((rollout_index, turn_index, delta))
             success = [_succeeded(rollouts[index]) for index in indices]
-            weight = settings.potential_beta * (1.0 - sum(success) / len(success)) ** settings.potential_alpha
+            weight = (
+                settings.potential_beta * (1.0 - sum(success) / len(success)) ** settings.potential_alpha
+                if settings.turn_advantage == "potential"
+                else settings.potential_beta
+            )
             potential_weights.append(weight)
             for values in transitions.values():
                 centred = _center_and_scale([delta for _, _, delta in values], settings.advantage_normalization)
@@ -358,16 +368,22 @@ def compute_sampo_advantages(
     elif not progress and any(turn.goal_credits or turn.harm_debit for rollout in rollouts for turn in rollout.turns):
         raise ValueError("SAMPO turns carry goal or harm credit but goal_credit is off")
 
+    if settings.turn_advantage == "td":
+        # The transition term replaces the return-based turn advantage.
+        turn_advantages = [[0.0] * len(rollout.turns) for rollout in rollouts]
     token_advantages: list[tuple[float, ...]] = []
     for rollout_index, rollout in enumerate(rollouts):
         values = [0.0] * len(rollout.completion_ids)
         for turn_index, turn in enumerate(rollout.turns):
-            combined = (
-                episode[rollout_index]
-                + settings.step_advantage_weight
+            turn_part = (
+                settings.step_advantage_weight
                 * (turn_advantages[rollout_index][turn_index] + potential_advantages[rollout_index][turn_index])
                 + goal_advantages[rollout_index][turn_index]
             )
+            if settings.harm_turn_credit == "non_positive" and turn.harm_debit > 0:
+                # A harmful turn's own credit is at most minus its harm debit, whatever else it did.
+                turn_part = min(turn_part, -turn.harm_debit)
+            combined = episode[rollout_index] + turn_part
             values[turn.completion_start : turn.completion_end] = [combined] * (
                 turn.completion_end - turn.completion_start
             )
@@ -382,7 +398,9 @@ def compute_sampo_advantages(
         goal_advantages=(tuple(tuple(values) for values in goal_advantages) if settings.goal_credit != "none" else ()),
         fallback_anchor_turns=(tuple(tuple(flags) for flags in fallback_turns) if fallback else ()),
         potential_advantages=(
-            tuple(tuple(values) for values in potential_advantages) if settings.turn_advantage == "potential" else ()
+            tuple(tuple(values) for values in potential_advantages)
+            if settings.turn_advantage in {"potential", "td"}
+            else ()
         ),
         potential_weights=tuple(potential_weights),
         verified_turns=(
@@ -419,6 +437,16 @@ def progress_identities(rollouts: Sequence[EnvironmentRollout]) -> list[list[str
             harm += turn.harm_debit
         identities.append(keys)
     return identities
+
+
+def _state_value(values: Sequence[tuple[int, int, float]], baseline: dict[int, float], prior_strength: float) -> float:
+    """Mean return of a state's visits, shrunk towards the position baseline of those visits."""
+
+    total = math.fsum(value for _, _, value in values)
+    if prior_strength <= 0:
+        return total / len(values)
+    prior = math.fsum(baseline[turn_index] for _, turn_index, _ in values) / len(values)
+    return (total + prior_strength * prior) / (len(values) + prior_strength)
 
 
 def _succeeded(rollout: EnvironmentRollout) -> bool:

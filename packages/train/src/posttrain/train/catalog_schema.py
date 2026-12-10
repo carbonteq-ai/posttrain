@@ -431,13 +431,15 @@ class SAMPOSettingsSchema(TrainCatalogSchema):
         default="observation",
         description="'observation' is GiGPO's anchor; 'progress' groups turns by goals reached and harm so far (KnowGPO).",
     )
-    turn_advantage: Literal["return", "potential"] = Field(
+    turn_advantage: Literal["return", "potential", "td"] = Field(
         default="return",
         description="'return' is GiGPO's turn advantage; 'potential' adds PGPO's potential-difference term.",
     )
     potential_gamma: float = Field(default=1.0, gt=0, le=1, allow_inf_nan=False)
     potential_alpha: float = Field(default=2.0, ge=0, allow_inf_nan=False)
     potential_beta: float = Field(default=1.0, ge=0, allow_inf_nan=False)
+    potential_prior_strength: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    harm_turn_credit: Literal["net", "non_positive"] = "net"
 
 
 class StructuredRLSettingsSchema(TrainCatalogSchema):

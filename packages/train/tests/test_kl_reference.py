@@ -193,6 +193,8 @@ def test_reward_contract_digest_changes_with_the_kl_reference() -> None:
     legacy.pop("potential_gamma")
     legacy.pop("potential_alpha")
     legacy.pop("potential_beta")
+    legacy.pop("potential_prior_strength")
+    legacy.pop("harm_turn_credit")
     legacy_projection = asdict(projection)
     legacy_projection.pop("turn_goal_prefix")
     legacy_projection.pop("turn_harm_key")

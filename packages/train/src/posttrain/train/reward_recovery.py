@@ -64,6 +64,8 @@ def reward_contract_digest(request: GDPORequest | CAPORequest | SAMPORequest) ->
         ("potential_gamma", 1.0),
         ("potential_alpha", 2.0),
         ("potential_beta", 1.0),
+        ("potential_prior_strength", 0.0),
+        ("harm_turn_credit", "net"),
     ):
         if key in settings and settings[key] == default:
             settings.pop(key)
