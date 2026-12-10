@@ -1397,7 +1397,9 @@ class VerifiersEnvironmentRolloutBridge:
                     turn_ids=turn_ids,
                     native_turns=native_turns,
                 )
-                if self.reward_projection is not None and self.technique != "sampo"
+                # SAMPO also reads projected components when its settings select an outcome
+                # reward or length bonus (the same episode reward as GRPO).
+                if self.reward_projection is not None
                 else None
             ),
         )

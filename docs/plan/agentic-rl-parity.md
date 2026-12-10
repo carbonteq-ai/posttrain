@@ -46,6 +46,9 @@ advantages, SAMPO's `outcome_reward` / `length_bonus`, `SAMPOSettings.policy_rat
 - [x] (2026-12-11) `SAMPOSettings.refill_groups` (false trains every generated group), routed
   through `SAMPOSettings.refill_sampling` in the TRL arguments, the task-supply check, rollout
   validation and observations. Baseline amendment in `docs/post-training/05-apis.md`.
+- [x] (2026-12-11 02:40) Verifiers bridge projects reward evidence for SAMPO too
+  (`integrations/verifiers.py`); before, SAMPO rollouts had none, so the SAMPO outcome reward
+  raised InvalidRewardEvidence on the first collection (run bfda060c).
 - [ ] Full validation ladder on the branch; then the experiments in the project plan.
 
 ## Surprises & Discoveries
@@ -66,6 +69,11 @@ advantages, SAMPO's `outcome_reward` / `length_bonus`, `SAMPOSettings.policy_rat
   10-task environment; hence `refill_groups`.
 - Observation: a negative TRL spread threshold, which would have kept every group, is
   rejected by `GRPOConfig` (`active_sampling_reward_std_epsilon must be ... non-negative`).
+
+- Observation: `train/sampo-turns@1` requires a direct turn reward in the projection, checked only
+  at job start (`jobs/definitions.py` run), not by `work-package validate`; and the Verifiers bridge
+  withheld projected reward evidence from SAMPO rollouts.
+  Evidence: SAMPO launches c5461b38 and bfda060c failed at start-up and at the first collection.
 
 ## Decision Log
 
