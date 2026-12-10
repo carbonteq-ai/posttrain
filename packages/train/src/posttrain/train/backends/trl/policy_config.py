@@ -222,7 +222,7 @@ def _online_rl_arguments(
         if request.inference.backend.split("@", 1)[0] != "vllm":
             raise ValueError("TRL presence_penalty requires a vLLM rollout binding")
         arguments["generation_kwargs"] = {"presence_penalty": sampling.presence_penalty}
-    if isinstance(settings, SAMPOSettings):
+    if isinstance(settings, SAMPOSettings) and settings.refill_groups:
         # SAMPO refills like VORTEX: only the missing prompt groups, with OLMo 3's
         # zero-spread rule; the precomputed SAMPO advantages travel with each group.
         arguments["active_sampling"] = True
@@ -435,7 +435,13 @@ def _online_rl_runtime_attributes(
     precision = _resolved_precision(request)
     sampling = policy_sampling_from_binding(request.inference, request.settings.max_completion_length)
     dynamic_sampling = None if isinstance(request, SAMPORequest) else request.settings.dynamic_sampling
-    active_sampling = request.settings.active_sampling if isinstance(request, GRPORequest | SAMPORequest) else None
+    active_sampling = (
+        request.settings.refill_sampling
+        if isinstance(request, SAMPORequest)
+        else request.settings.active_sampling
+        if isinstance(request, GRPORequest)
+        else None
+    )
     curriculum = request.settings.adaptive_curriculum if isinstance(request, GRPORequest | SAMPORequest) else None
     speculative = engine.get("speculative_config")
     backend_product, separator, backend_revision = request.training.backend.partition("@")

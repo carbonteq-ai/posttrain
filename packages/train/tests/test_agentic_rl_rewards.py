@@ -378,3 +378,13 @@ def test_default_new_fields_keep_existing_reward_contract_digests():
     gigpo = replace(base, policy_ratio="token")
     assert digest != reward_contract_digest(cast(Any, SimpleNamespace(settings=gigpo, bridge=bridge, environment={})))
     assert ADVANTAGE_STD_EPSILON == 1e-4
+
+
+def test_sampo_without_refill_trains_every_group_like_grpo(tmp_path):
+    settings = sampo(refill_groups=False)
+    arguments = _online_rl_arguments(_request(settings), tmp_path, {})
+    assert "active_sampling" not in arguments or arguments["active_sampling"] is False
+    assert arguments["use_precomputed_advantages"] is True
+    assert settings.refill_sampling is None
+    assert settings.max_collection_attempts == settings.max_admission_attempts
+    assert sampo().refill_sampling is sampo().active_sampling or sampo().refill_sampling == sampo().active_sampling

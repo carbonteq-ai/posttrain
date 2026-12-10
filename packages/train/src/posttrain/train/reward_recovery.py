@@ -58,6 +58,7 @@ def reward_contract_digest(request: GDPORequest | CAPORequest | SAMPORequest) ->
         ("length_bonus", None),
         ("min_group_spread", 0.0),
         ("policy_ratio", "sequence"),
+        ("refill_groups", True),
     ):
         if key in settings and settings[key] == default:
             settings.pop(key)

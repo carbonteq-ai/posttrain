@@ -568,11 +568,18 @@ class SAMPOSettings:
     # ratio per trajectory); "token" keeps the same hierarchical (GiGPO) advantages with a
     # per-token ratio and clip, i.e. GiGPO's own objective.
     policy_ratio: Literal["sequence", "token"] = "sequence"
+    # VORTEX-style refill: keep only prompt groups whose episode rewards differ and generate
+    # replacements (bounded by active_sampling). False trains every generated group, as
+    # GRPO does: a group of equal episode rewards keeps 0 episode advantage but its
+    # anchor-state turn advantages still apply, and no extra candidate prompts are reserved.
+    refill_groups: bool = True
 
     def __post_init__(self) -> None:
         _validate_settings(self.id, self.revision)
         if self.num_prompts_per_step < 1 or self.num_generations < 2:
             raise ValueError("SAMPO requires positive prompt groups and at least two generations")
+        if not self.refill_groups and self.policy_updates is not None:
+            raise ValueError("SAMPO without group refill requires the trainer-native update path")
         if self.policy_ratio not in {"sequence", "token"}:
             raise ValueError("SAMPO policy_ratio must be 'sequence' or 'token'")
         if self.length_bonus is not None and self.length_bonus.min_eligible > self.num_generations:
@@ -638,7 +645,15 @@ class SAMPOSettings:
     def max_collection_attempts(self) -> int:
         """Maximum bounded trajectory collections for one requested population."""
 
+        if not self.refill_groups:
+            return self.max_admission_attempts
         return self.active_sampling.max_candidate_batches
+
+    @property
+    def refill_sampling(self) -> ActiveGroupSampling | None:
+        """The active group sampling in effect: None when refill is off."""
+
+        return self.active_sampling if self.refill_groups else None
 
     @property
     def reward_components(self) -> tuple[str, ...]:

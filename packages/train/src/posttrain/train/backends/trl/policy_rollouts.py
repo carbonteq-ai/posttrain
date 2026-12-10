@@ -935,7 +935,9 @@ def _validate_group_relative_examples(settings: Any, example_ids: Sequence[str])
     expected = settings.num_prompts_per_step * size
     # Active sampling is a GRPO/OLMo and SAMPO capability, not part of the
     # structured GDPO/CAPO settings contract. Keep the shared validator capability-safe.
-    active_sampling = getattr(settings, "active_sampling", None)
+    active_sampling = (
+        settings.refill_sampling if isinstance(settings, SAMPOSettings) else getattr(settings, "active_sampling", None)
+    )
     if active_sampling is not None:
         # A round holds whole prompt groups, at most the oversampled first round.
         largest = active_sampling.largest_round_groups(settings.num_prompts_per_step) * size

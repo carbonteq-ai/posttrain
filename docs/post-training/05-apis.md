@@ -539,6 +539,18 @@ a `RewardProjection` bound through the standard definition
 means and the settings own only weights and bounds. The TRL backend implements
 them; other backends reject them.
 
+An outcome term may carry a gate of component bounds: the term counts only when
+every bound admits the attempt (for example partial credit only when the harm
+count is zero). `GRPOSettings.min_group_spread` gives every attempt of a prompt
+group advantage 0 when the group's shaped rewards span less than the threshold.
+For the `grpo` objective without `policy_updates`, projected rewards and the
+spread rule are Posttrain semantics, so Posttrain builds the group advantages
+(reward minus group mean, optionally divided by the group or population standard
+deviation, exactly as the trainer would) and hands them to the trainer as
+precomputed token advantages. `SAMPOSettings` accepts the same `outcome_reward`
+and `length_bonus`, bound through `train/sampo-turns@1`, so SAMPO's hierarchical
+advantages rank the same shaped episode reward GRPO centres.
+
 `GRPOSettings.adaptive_curriculum` optionally selects rollout exposure before
 the algorithm update. Its original quota policy contains `class_field`,
 `class_exploration`, `task_discovery`, `history_groups`, and `seed`. The named
@@ -570,6 +582,13 @@ Resolved runtime evidence reports `adaptive_curriculum_sampling_mode` as
 algorithm capability rather than exposed as another tuning parameter.
 The run records curriculum allocation separately from OLMo 3 or DAPO
 post-generation group selection.
+
+`SAMPOSettings.policy_ratio` selects the loss ratio: `sequence` (default) is
+SAMPO's sequence-level ratio; `token` keeps the hierarchical episode and
+anchor-state turn advantages with a per-token ratio and clip, which is GiGPO's
+objective. `SAMPOSettings.refill_groups` (default true) is the VORTEX refill
+below; false trains every generated prompt group, as GRPO does, and reserves no
+extra candidate prompts.
 
 `SAMPOSettings` belongs to the separate `train.sampo` operation. It owns the
 discount factor, turn-advantage weight, sequence clipping bounds, reward

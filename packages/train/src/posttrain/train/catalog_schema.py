@@ -423,6 +423,10 @@ class SAMPOSettingsSchema(TrainCatalogSchema):
         default="sequence",
         description="'sequence' is SAMPO's GSPO ratio; 'token' keeps the hierarchical advantages (GiGPO).",
     )
+    refill_groups: bool = Field(
+        default=True,
+        description="Refill prompt groups without episode-reward spread (VORTEX); false trains every generated group.",
+    )
 
 
 class StructuredRLSettingsSchema(TrainCatalogSchema):

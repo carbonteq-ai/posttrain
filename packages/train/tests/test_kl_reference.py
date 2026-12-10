@@ -187,6 +187,7 @@ def test_reward_contract_digest_changes_with_the_kl_reference() -> None:
     legacy.pop("outcome_reward")
     legacy.pop("length_bonus")
     legacy.pop("policy_ratio")
+    legacy.pop("refill_groups")
     legacy_projection = asdict(projection)
     legacy_projection.pop("turn_goal_prefix")
     legacy_projection.pop("turn_harm_key")

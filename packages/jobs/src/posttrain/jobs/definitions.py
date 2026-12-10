@@ -1134,7 +1134,11 @@ def _validate_task_supply(
 ) -> None:
     """Check the environment can fill the candidate reservation and carries the curriculum field."""
 
-    refill = settings.active_sampling or getattr(settings, "dynamic_sampling", None)
+    refill = (
+        settings.refill_sampling
+        if isinstance(settings, SAMPOSettings)
+        else settings.active_sampling or getattr(settings, "dynamic_sampling", None)
+    )
     num_tasks = getattr(environment, "num_tasks", None)
     reserved = settings.num_prompts_per_step * (refill.max_candidate_batches if refill is not None else 1)
     backend = str(getattr(training, "backend", ""))

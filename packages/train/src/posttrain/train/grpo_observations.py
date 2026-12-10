@@ -12,6 +12,7 @@ from typing import Literal
 
 from posttrain.common import EPISODE_ENDINGS, EpisodeEnding, episode_ending
 
+from .profiles import SAMPOSettings
 from .requests import CAPORequest, GDPORequest, GRPORequest, SAMPORequest
 
 type GRPOBackendProduct = Literal["trl", "verl"]
@@ -101,7 +102,10 @@ class GRPOObservationFeatures:
 
 
 def _active_sampling_rounds(request: GRPORequest | SAMPORequest | GDPORequest | CAPORequest) -> int:
-    active_sampling = getattr(request.settings, "active_sampling", None)
+    settings = request.settings
+    active_sampling = (
+        settings.refill_sampling if isinstance(settings, SAMPOSettings) else getattr(settings, "active_sampling", None)
+    )
     return int(active_sampling.max_candidate_batches) if active_sampling is not None else 0
 
 
