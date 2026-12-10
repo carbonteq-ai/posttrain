@@ -277,6 +277,13 @@ class OutcomeRewardSchema(TrainCatalogSchema):
     weights: dict[str, float] = Field(
         description="Reward-projection component name to weight; the GRPO reward is the weighted sum."
     )
+    gates: dict[str, tuple[RewardComponentBoundSchema, ...]] = Field(
+        default_factory=dict,
+        description=(
+            "Weighted component name to bounds that must all hold for the term to count, for example "
+            "partial_credit only when harm_count <= 0."
+        ),
+    )
 
 
 class GroupLengthBonusSchema(TrainCatalogSchema):
@@ -325,6 +332,12 @@ class GRPOSettingsSchema(TrainCatalogSchema):
     )
     outcome_reward: OutcomeRewardSchema | None = None
     length_bonus: GroupLengthBonusSchema | None = None
+    min_group_spread: float = Field(
+        default=0.0,
+        ge=0,
+        allow_inf_nan=False,
+        description="Prompt groups whose shaped rewards span less than this get advantage 0.",
+    )
 
 
 class OnPolicyDistillationSettingsSchema(TrainCatalogSchema):
@@ -403,6 +416,12 @@ class SAMPOSettingsSchema(TrainCatalogSchema):
             "KL reference when beta > 0: 'base' is the foundation model, 'start' the checkpoint the run started "
             "from. They differ only when a run continues a trained adapter; a fresh LoRA adapter starts at zero."
         ),
+    )
+    outcome_reward: OutcomeRewardSchema | None = None
+    length_bonus: GroupLengthBonusSchema | None = None
+    policy_ratio: Literal["sequence", "token"] = Field(
+        default="sequence",
+        description="'sequence' is SAMPO's GSPO ratio; 'token' keeps the hierarchical advantages (GiGPO).",
     )
 
 
@@ -556,19 +575,7 @@ def decode_training_selection(
         adaptive_curriculum = values.pop("adaptive_curriculum")
         if adaptive_curriculum is not None:
             values["adaptive_curriculum"] = AdaptiveCurriculum(**adaptive_curriculum)
-        values.pop("outcome_reward")
-        if payload.outcome_reward is not None:
-            values["outcome_reward"] = OutcomeReward(tuple(payload.outcome_reward.weights.items()))
-        values.pop("length_bonus")
-        if payload.length_bonus is not None:
-            bonus = payload.length_bonus
-            values["length_bonus"] = GroupLengthBonus(
-                amount=bonus.amount,
-                length_component=bonus.length_component,
-                eligible=tuple(RewardComponentBound(**bound.model_dump()) for bound in bonus.eligible),
-                margin=bonus.margin,
-                min_eligible=bonus.min_eligible,
-            )
+        values.update(_decode_episode_reward(payload.outcome_reward, payload.length_bonus))
         return GRPOSettings(
             payload.id,
             TrainingLoop(**payload.loop.model_dump()),
@@ -598,6 +605,7 @@ def decode_training_selection(
         adaptive_curriculum = values.pop("adaptive_curriculum")
         if adaptive_curriculum is not None:
             values["adaptive_curriculum"] = AdaptiveCurriculum(**adaptive_curriculum)
+        values.update(_decode_episode_reward(payload.outcome_reward, payload.length_bonus))
         return SAMPOSettings(
             payload.id,
             TrainingLoop(**payload.loop.model_dump()),
@@ -628,6 +636,37 @@ def decode_training_selection(
         runtime=TrainingRuntime(**payload.runtime.model_dump()),
         backend_options=payload.backend_options,
     )
+
+
+def _decode_episode_reward(
+    outcome: OutcomeRewardSchema | None, bonus: GroupLengthBonusSchema | None
+) -> dict[str, OutcomeReward | GroupLengthBonus | None]:
+    """The shared GRPO/SAMPO episode-reward fields, decoded from their catalog form."""
+
+    return {
+        "outcome_reward": (
+            None
+            if outcome is None
+            else OutcomeReward(
+                tuple(outcome.weights.items()),
+                gates=tuple(
+                    (name, tuple(RewardComponentBound(**bound.model_dump()) for bound in bounds))
+                    for name, bounds in outcome.gates.items()
+                ),
+            )
+        ),
+        "length_bonus": (
+            None
+            if bonus is None
+            else GroupLengthBonus(
+                amount=bonus.amount,
+                length_component=bonus.length_component,
+                eligible=tuple(RewardComponentBound(**bound.model_dump()) for bound in bonus.eligible),
+                margin=bonus.margin,
+                min_eligible=bonus.min_eligible,
+            )
+        ),
+    }
 
 
 def decode_quantization_selection(

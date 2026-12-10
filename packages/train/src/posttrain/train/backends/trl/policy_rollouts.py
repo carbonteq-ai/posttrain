@@ -19,10 +19,10 @@ from posttrain.common import (
     TraceObservation,
 )
 
-from ...group_rewards import grpo_algorithm_rewards
+from ...group_rewards import grpo_algorithm_rewards, grpo_group_advantages
 from ...grpo_observations import episode_ending_counts
 from ...online_rl import BehaviorPolicySpan, EnvironmentRollout, RolloutBatch, run_observed_rollouts
-from ...profiles import GRPOSettings, shape_online_reward
+from ...profiles import GRPOSettings, SAMPOSettings, shape_online_reward
 from ...requests import CAPORequest, GDPORequest, GRPORequest, SAMPORequest
 from ...reward_advantages import compute_capo_advantages, compute_gdpo_advantages
 from ...sampo_advantages import compute_sampo_advantages
@@ -695,15 +695,15 @@ def rollout_function(
                 update_totals.add_sums(optimizer_step, bonus_sums)
                 update_totals.add_means(optimizer_step, bonus_means)
         elif isinstance(request, SAMPORequest):
-            shaped_rewards = [
-                shape_online_reward(
-                    request.settings,
-                    rollout.reward,
-                    len(rollout.completion_ids),
-                    is_truncated=rollout.is_truncated,
-                )
-                for rollout in rollouts
-            ]
+            if request.settings.length_bonus is not None and trainer.accelerator.num_processes != 1:
+                raise ValueError("the SAMPO group length bonus currently requires single-process collection")
+            # Same shaped episode reward as GRPO (outcome reward, then the length bonus);
+            # without either field this is exactly `shape_online_reward` per attempt.
+            shaped_rewards, bonus_summary = grpo_algorithm_rewards(request.settings, rollouts)
+            if request.settings.length_bonus is not None:
+                bonus_sums, bonus_means = bonus_summary.totals()
+                update_totals.add_sums(optimizer_step, bonus_sums)
+                update_totals.add_means(optimizer_step, bonus_means)
         else:
             shaped_rewards = [rollout.reward for rollout in rollouts]
         for rollout, algorithm_reward in zip(rollouts, shaped_rewards, strict=True):
@@ -813,6 +813,26 @@ def rollout_function(
                     )
                 )
             result["precomputed_advantages"] = local_advantages
+        if isinstance(request, GRPORequest) and request.settings.posttrain_advantages:
+            # Posttrain owns these advantages (projected rewards, minimum group spread);
+            # TRL receives them per token and only applies its loss.
+            groups = _contiguous_groups(rollouts, request.settings.num_generations)
+            advantages, skipped_groups = grpo_group_advantages(
+                shaped_rewards,
+                groups,
+                scaling=request.settings.advantage_scaling,
+                min_spread=request.settings.min_group_spread,
+            )
+            result["precomputed_advantages"] = [
+                [value] * len(rollout.completion_ids) for value, rollout in zip(advantages, rollouts, strict=True)
+            ]
+            update_totals.add_sums(
+                optimizer_step,
+                {
+                    "train/rl/advantage_groups": float(len(groups)),
+                    "train/rl/advantage_groups_below_min_spread": float(skipped_groups),
+                },
+            )
         if isinstance(request, SAMPORequest) and not rollouts:
             # Admission kept no complete group; TRL's refill treats the empty batch
             # as NoAdmittedRollouts and draws the next candidate round.
@@ -830,6 +850,28 @@ def rollout_function(
         return result
 
     return run_rollouts
+
+
+def _contiguous_groups(rollouts: Sequence[Any], group_size: int) -> list[list[int]]:
+    """Consecutive blocks of ``group_size`` rollouts, checked to share one prompt group.
+
+    TRL groups a batch as consecutive blocks of `num_generations`, so Posttrain-built
+    advantages must use exactly the same grouping.
+    """
+
+    if len(rollouts) % group_size:
+        raise ValueError("GRPO advantages require complete prompt groups of num_generations rollouts")
+    groups = [list(range(start, start + group_size)) for start in range(0, len(rollouts), group_size)]
+    for group in groups:
+        keys = {
+            rollouts[index].reward_evidence.prompt_group_id
+            if rollouts[index].reward_evidence is not None
+            else f"example:{rollouts[index].example_id}"
+            for index in group
+        }
+        if len(keys) != 1:
+            raise ValueError("GRPO advantage groups must be contiguous blocks of one prompt group")
+    return groups
 
 
 def _sampo_update_means(advantages: Any, settings: Any) -> dict[str, tuple[float, int]]:
@@ -929,7 +971,7 @@ __all__ = ["reward_functions", "rollout_function", "technique"]
 def _shaped_group_rewards(settings: Any, group: Sequence[EnvironmentRollout]) -> list[float]:
     """Algorithm rewards for one complete prompt group: GRPO's group shaping, else per-attempt shaping."""
 
-    if isinstance(settings, GRPOSettings):
+    if isinstance(settings, GRPOSettings | SAMPOSettings):
         return grpo_algorithm_rewards(settings, group, [list(range(len(group)))])[0]
     return [
         shape_online_reward(settings, rollout.reward, len(rollout.completion_ids), is_truncated=rollout.is_truncated)

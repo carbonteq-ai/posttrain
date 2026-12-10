@@ -50,6 +50,20 @@ def reward_contract_digest(request: GDPORequest | CAPORequest | SAMPORequest) ->
         settings.pop("goal_credit_scale")
     if settings.get("anchor_fallback") == "none":
         settings.pop("anchor_fallback")
+    # Episode-reward fields added after checkpoints were first written: their defaults are
+    # what those runs did (environment scalar, no bonus, no spread rule, SAMPO's sequence
+    # ratio, ungated outcome terms), so defaults stay out of the digest.
+    for key, default in (
+        ("outcome_reward", None),
+        ("length_bonus", None),
+        ("min_group_spread", 0.0),
+        ("policy_ratio", "sequence"),
+    ):
+        if key in settings and settings[key] == default:
+            settings.pop(key)
+    outcome = settings.get("outcome_reward")
+    if isinstance(outcome, dict) and not outcome.get("gates"):
+        outcome.pop("gates", None)
     projection_identity = asdict(projection)
     for key in ("turn_goal_prefix", "turn_harm_key", "turn_state_key"):
         if projection_identity.get(key) is None:

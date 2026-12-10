@@ -184,8 +184,19 @@ def build_verifiers_sampo_request(
     reference: ModelVariant | None = None,
     reward_projection: RewardProjection | None = None,
 ) -> SAMPORequest:
-    """Build a SAMPO request from a multi-turn Verifiers environment."""
+    """Build a SAMPO request from a multi-turn Verifiers environment.
 
+    `SAMPOSettings.outcome_reward` and `length_bonus` read named components from the
+    reward projection (`train/sampo-turns@1`), with the same meaning as for GRPO.
+    """
+
+    required = settings.reward_components
+    if required and reward_projection is None:
+        raise ValueError("SAMPO outcome_reward or length_bonus requires a reward projection (train/sampo-turns@1)")
+    if reward_projection is not None:
+        missing = set(required) - {component.name for component in reward_projection.components}
+        if missing:
+            raise ValueError(f"reward projection does not supply SAMPO reward components: {', '.join(sorted(missing))}")
     sampling = validate_verifiers_policy_sampling(environment, inference, settings.max_completion_length)
     bridge = create_verifiers_training_bridge(
         environment,

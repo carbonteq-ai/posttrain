@@ -22,7 +22,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from .online_rl import EnvironmentRollout
-from .profiles import GroupLengthBonus, GRPOSettings, OutcomeReward, shape_online_reward
+from .profiles import GroupLengthBonus, GRPOSettings, OutcomeReward, SAMPOSettings, shape_online_reward
 from .reward_evidence import InvalidRewardEvidence
 
 
@@ -117,10 +117,76 @@ def group_length_bonuses(
 
 
 def outcome_value(outcome: OutcomeReward, rollout: EnvironmentRollout) -> float:
-    """Weighted sum of the rollout's projected components."""
+    """Weighted sum of the rollout's projected components; a gated term counts only when its gate admits."""
 
-    values = _components(rollout, tuple(name for name, _ in outcome.weights), purpose="outcome reward")
-    return math.fsum(weight * value for (_, weight), value in zip(outcome.weights, values, strict=True))
+    names = outcome.components
+    values = dict(zip(names, _components(rollout, names, purpose="outcome reward"), strict=True))
+    total = []
+    for name, weight in outcome.weights:
+        if all(bound.admits(values[bound.component]) for bound in outcome.gate_for(name)):
+            total.append(weight * values[name])
+    return math.fsum(total)
+
+
+# TRL's group and batch scaling divide by the unbiased standard deviation plus this.
+ADVANTAGE_STD_EPSILON = 1e-4
+
+
+def grpo_group_advantages(
+    rewards: Sequence[float],
+    groups: Sequence[Sequence[int]],
+    *,
+    scaling: str,
+    min_spread: float = 0.0,
+) -> tuple[list[float], int]:
+    """Group-relative advantages for shaped rewards, plus how many groups the spread rule zeroed.
+
+    Each attempt's advantage is its reward minus its prompt group's mean over scorable
+    (finite) rewards, divided by the group's (``group``) or the population's (``batch``)
+    unbiased standard deviation plus ``ADVANTAGE_STD_EPSILON``, or undivided (``none``,
+    Dr. GRPO). This is TRL's construction, so moving it here changes no existing run.
+    A group whose finite rewards span less than ``min_spread`` gets 0 for every member,
+    and an unscorable attempt always gets 0.
+    """
+
+    if scaling not in {"none", "group", "batch"}:
+        raise ValueError(f"unsupported GRPO advantage scaling {scaling!r}")
+    if not math.isfinite(min_spread) or min_spread < 0:
+        raise ValueError("min_spread must be a finite non-negative number")
+    seen: set[int] = set()
+    for group in groups:
+        if seen & set(group) or any(not 0 <= index < len(rewards) for index in group):
+            raise InvalidRewardEvidence("advantage groups must be disjoint rollout indexes")
+        seen.update(group)
+    if seen != set(range(len(rewards))):
+        raise InvalidRewardEvidence("advantage groups must cover every rollout")
+
+    def unbiased_std(values: Sequence[float]) -> float:
+        if len(values) < 2:
+            return 0.0
+        mean = math.fsum(values) / len(values)
+        return math.sqrt(math.fsum((value - mean) ** 2 for value in values) / (len(values) - 1))
+
+    batch_std = unbiased_std([value for value in rewards if math.isfinite(value)])
+    advantages = [0.0] * len(rewards)
+    skipped = 0
+    for group in groups:
+        finite = [rewards[index] for index in group if math.isfinite(rewards[index])]
+        if not finite:
+            continue
+        if min_spread > 0 and max(finite) - min(finite) < min_spread:
+            skipped += 1
+            continue
+        mean = math.fsum(finite) / len(finite)
+        scale = 1.0
+        if scaling == "group":
+            scale = unbiased_std(finite) + ADVANTAGE_STD_EPSILON
+        elif scaling == "batch":
+            scale = batch_std + ADVANTAGE_STD_EPSILON
+        for index in group:
+            if math.isfinite(rewards[index]):
+                advantages[index] = (rewards[index] - mean) / scale
+    return advantages, skipped
 
 
 def prompt_groups(rollouts: Sequence[EnvironmentRollout]) -> list[list[int]]:
@@ -135,11 +201,14 @@ def prompt_groups(rollouts: Sequence[EnvironmentRollout]) -> list[list[int]]:
 
 
 def grpo_algorithm_rewards(
-    settings: GRPOSettings,
+    settings: GRPOSettings | SAMPOSettings,
     rollouts: Sequence[EnvironmentRollout],
     groups: Sequence[Sequence[int]] | None = None,
 ) -> tuple[list[float], LengthBonusSummary]:
-    """Shaped GRPO rewards for complete prompt groups, plus what the length bonus did.
+    """Shaped episode rewards for complete prompt groups, plus what the length bonus did.
+
+    GRPO and SAMPO share these semantics: SAMPO's hierarchical advantages rank the same
+    shaped episode reward that GRPO centres within its group.
 
     ``groups`` lists rollout indexes per prompt group; when omitted, rollouts are grouped by
     `prompt_groups`. A non-finite native reward (an unscorable attempt) stays non-finite and
@@ -196,7 +265,9 @@ def _components(rollout: EnvironmentRollout, names: tuple[str, ...], *, purpose:
 
 
 __all__ = [
+    "ADVANTAGE_STD_EPSILON",
     "LengthBonusSummary",
+    "grpo_group_advantages",
     "group_length_bonuses",
     "grpo_algorithm_rewards",
     "outcome_value",

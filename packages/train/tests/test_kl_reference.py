@@ -183,6 +183,10 @@ def test_reward_contract_digest_changes_with_the_kl_reference() -> None:
     legacy.pop("goal_credit")
     legacy.pop("goal_credit_scale")
     legacy.pop("anchor_fallback")
+    # Nor the shared episode reward fields or the policy ratio (docs/plan/agentic-rl-parity.md).
+    legacy.pop("outcome_reward")
+    legacy.pop("length_bonus")
+    legacy.pop("policy_ratio")
     legacy_projection = asdict(projection)
     legacy_projection.pop("turn_goal_prefix")
     legacy_projection.pop("turn_harm_key")

@@ -196,8 +196,16 @@ def _online_rl_arguments(
             ),
             "dynamic_sampling_reward_std_epsilon": (0.0),
             "mask_truncated_completions": request.settings.mask_truncated_completions,
-            "importance_sampling_level": "sequence" if is_sampo else "token",
-            "use_precomputed_advantages": is_sampo or isinstance(settings, GDPOSettings | CAPOSettings),
+            # SAMPO's GSPO ratio is one geometric-mean ratio per trajectory; its "token"
+            # policy ratio (GiGPO's objective) keeps the hierarchical advantages per token.
+            "importance_sampling_level": (
+                "sequence" if is_sampo and cast(SAMPOSettings, settings).policy_ratio == "sequence" else "token"
+            ),
+            "use_precomputed_advantages": (
+                is_sampo
+                or isinstance(settings, GDPOSettings | CAPOSettings)
+                or (isinstance(settings, GRPOSettings) and settings.posttrain_advantages)
+            ),
             "use_liger_kernel": use_liger_kernel,
             "gradient_checkpointing_min_tokens": checkpoint_min_tokens,
             "compile_decoder_layers": compile_decoder_layers,
