@@ -101,6 +101,11 @@ def test_goal_credit_off_and_unselected_turn_outcomes_preserve_the_recovery_dige
     legacy.pop("length_bonus")
     legacy.pop("policy_ratio")
     legacy.pop("refill_groups")
+    legacy.pop("turn_anchor")
+    legacy.pop("turn_advantage")
+    legacy.pop("potential_gamma")
+    legacy.pop("potential_alpha")
+    legacy.pop("potential_beta")
     legacy.pop("policy_updates")
     legacy["loop"].pop("max_steps")
     legacy.pop("kl_reference") if legacy.get("kl_reference") == "start" else None

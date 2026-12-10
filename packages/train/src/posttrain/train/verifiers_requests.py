@@ -193,6 +193,14 @@ def build_verifiers_sampo_request(
     required = settings.reward_components
     if required and reward_projection is None:
         raise ValueError("SAMPO outcome_reward or length_bonus requires a reward projection (train/sampo-turns@1)")
+    if settings.turn_anchor == "progress" and (
+        reward_projection is None
+        or reward_projection.turn_goal_prefix is None
+        or reward_projection.turn_harm_key is None
+    ):
+        raise ValueError(
+            "SAMPO progress anchors need per-turn goals and harms (projection turn_goal_prefix/turn_harm_key)"
+        )
     if reward_projection is not None:
         missing = set(required) - {component.name for component in reward_projection.components}
         if missing:

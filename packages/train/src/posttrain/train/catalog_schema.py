@@ -427,6 +427,17 @@ class SAMPOSettingsSchema(TrainCatalogSchema):
         default=True,
         description="Refill prompt groups without episode-reward spread (VORTEX); false trains every generated group.",
     )
+    turn_anchor: Literal["observation", "progress"] = Field(
+        default="observation",
+        description="'observation' is GiGPO's anchor; 'progress' groups turns by goals reached and harm so far (KnowGPO).",
+    )
+    turn_advantage: Literal["return", "potential"] = Field(
+        default="return",
+        description="'return' is GiGPO's turn advantage; 'potential' adds PGPO's potential-difference term.",
+    )
+    potential_gamma: float = Field(default=1.0, gt=0, le=1, allow_inf_nan=False)
+    potential_alpha: float = Field(default=2.0, ge=0, allow_inf_nan=False)
+    potential_beta: float = Field(default=1.0, ge=0, allow_inf_nan=False)
 
 
 class StructuredRLSettingsSchema(TrainCatalogSchema):

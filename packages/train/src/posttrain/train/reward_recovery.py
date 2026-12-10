@@ -59,6 +59,11 @@ def reward_contract_digest(request: GDPORequest | CAPORequest | SAMPORequest) ->
         ("min_group_spread", 0.0),
         ("policy_ratio", "sequence"),
         ("refill_groups", True),
+        ("turn_anchor", "observation"),
+        ("turn_advantage", "return"),
+        ("potential_gamma", 1.0),
+        ("potential_alpha", 2.0),
+        ("potential_beta", 1.0),
     ):
         if key in settings and settings[key] == default:
             settings.pop(key)

@@ -388,3 +388,102 @@ def test_sampo_without_refill_trains_every_group_like_grpo(tmp_path):
     assert settings.refill_sampling is None
     assert settings.max_collection_attempts == settings.max_admission_attempts
     assert sampo().refill_sampling is sampo().active_sampling or sampo().refill_sampling == sampo().active_sampling
+
+
+# --- KnowGPO progress anchors and PGPO potential advantages ---------------------------
+
+
+def _turned(
+    group: str, index: int, reward: float, turns: list[tuple[float, tuple[str, ...], float]], *, success: float
+):
+    """An attempt with one token per turn: (step reward, goals first reached, harm debit) per turn."""
+
+    from posttrain.train.online_rl import AgenticTurn
+
+    base = attempt(group, index, success=success, partial=success)
+    spans = tuple(
+        AgenticTurn(
+            i,
+            i + 1,
+            f"{group}/{index}/obs{i}",
+            step_reward=r,
+            goal_credits=tuple((g, 0.25) for g in goals),
+            harm_debit=h,
+        )
+        for i, (r, goals, h) in enumerate(turns)
+    )
+    n = len(turns)
+    return replace(
+        base,
+        completion_ids=tuple(range(n)),
+        sampling_logprobs=(-1.0,) * n,
+        env_mask=(True,) * n,
+        turns=spans,
+        reward=reward,
+    )
+
+
+def test_progress_anchors_group_turns_by_goals_and_harm_reached_before_them():
+    from posttrain.train.sampo_advantages import progress_identities
+
+    a = _turned("t", 0, 1.0, [(0.0, ("g1",), 0.0), (0.0, ("g2",), 0.0), (0.0, (), 0.0)], success=1.0)
+    b = _turned("t", 1, 0.0, [(0.0, ("g1",), 0.0), (0.0, (), 0.5), (0.0, (), 0.0)], success=0.0)
+    ids = progress_identities([a, b])
+    assert ids[0][0] == ids[1][0]  # both start from nothing reached
+    assert ids[0][1] == ids[1][1]  # both reached g1 first, by different observations
+    assert ids[0][2] != ids[1][2]  # a reached g2; b incurred harm
+
+
+def test_potential_advantage_matches_a_hand_computed_pgpo_example():
+    settings = sampo(
+        outcome_reward=None,
+        length_bonus=None,
+        turn_anchor="progress",
+        turn_advantage="potential",
+        discount_gamma=1.0,
+        potential_alpha=2.0,
+        potential_beta=1.0,
+    )
+    # Two attempts reach g1 on turn 0; then one reaches g2 (success), one fails.
+    win = _turned("t", 0, 1.0, [(0.0, ("g1",), 0.0), (1.0, ("g2",), 0.0)], success=1.0)
+    lose = _turned("t", 1, 0.0, [(0.0, ("g1",), 0.0), (0.0, (), 0.0)], success=0.0)
+    lose2 = _turned("t", 2, 0.0, [(0.0, (), 0.0), (0.0, (), 0.0)], success=0.0)
+    lose3 = _turned("t", 3, 0.0, [(0.0, (), 0.0), (0.0, (), 0.0)], success=0.0)
+    rows = [win, lose, lose2, lose3]
+    result = compute_sampo_advantages(settings, ["t"] * 4, rows)
+    # Step rewards with goal weights added back: g1/g2 weigh 0.25 each.
+    # win: [0.25, 1.25] returns [1.5, 1.25]; lose: [0.25, 0] returns [0.25, 0]; lose2/3: [0, 0].
+    # Start state S0 (nothing reached): returns 1.5, 0.25, 0, 0 -> potential 0.4375.
+    # State {g1}: returns 1.25 (win t1), 0 (lose t1) -> potential 0.625.
+    # State {} at t1 for lose2/3 equals S0 key (nothing reached, no harm) -> joins S0: returns 0, 0.
+    s0 = (1.5 + 0.25 + 0 + 0 + 0 + 0) / 6
+    g1 = (1.25 + 0.0) / 2
+    deltas_s0 = [0.25 + g1 - s0, 0.25 + g1 - s0, 0 + s0 - s0, 0 + 0 - s0, 0 + s0 - s0, 0 + 0 - s0]
+    deltas_g1 = [1.25 + 0 - g1, 0 + 0 - g1]
+    weight = 1.0 * (1 - 0.25) ** 2
+    mean0 = sum(deltas_s0) / 6
+    mean1 = sum(deltas_g1) / 2
+    expected = {
+        (0, 0): weight * (deltas_s0[0] - mean0),
+        (1, 0): weight * (deltas_s0[1] - mean0),
+        (2, 0): weight * (deltas_s0[2] - mean0),
+        (2, 1): weight * (deltas_s0[3] - mean0),
+        (3, 0): weight * (deltas_s0[4] - mean0),
+        (3, 1): weight * (deltas_s0[5] - mean0),
+        (0, 1): weight * (deltas_g1[0] - mean1),
+        (1, 1): weight * (deltas_g1[1] - mean1),
+    }
+    for (row, turn), value in expected.items():
+        assert result.potential_advantages[row][turn] == pytest.approx(value), (row, turn)
+    assert result.potential_weights == pytest.approx((weight,))
+    # The winning attempt's goal-reaching turn gets more credit than the failing attempt's last turn.
+    assert result.potential_advantages[0][1] > result.potential_advantages[1][1]
+
+
+def test_progress_and_potential_settings_are_validated():
+    with pytest.raises(ValueError, match="progress anchors replace"):
+        sampo(turn_anchor="progress", anchor_fallback="environment-state")
+    with pytest.raises(ValueError, match="turn_advantage"):
+        sampo(turn_advantage="critic")
+    with pytest.raises(ValueError, match="potential_gamma"):
+        sampo(potential_gamma=0.0)

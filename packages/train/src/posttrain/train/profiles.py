@@ -573,11 +573,37 @@ class SAMPOSettings:
     # GRPO does: a group of equal episode rewards keeps 0 episode advantage but its
     # anchor-state turn advantages still apply, and no extra candidate prompts are reserved.
     refill_groups: bool = True
+    # Which turns are compared with each other. "observation" is GiGPO's anchor: the exact
+    # observation (with anchor_fallback). "progress" groups a turn by the task progress it
+    # starts from, KnowGPO-style: the manifest goals reached and the harm debit incurred in
+    # earlier turns of its attempt. "progress" needs per-turn goal and harm outcomes
+    # (reward projection turn_goal_prefix / turn_harm_key, goal_credit "none"); those goal
+    # weights and harm debits are then added back into each turn's step reward.
+    turn_anchor: Literal["observation", "progress"] = "observation"
+    # "return" is GiGPO's turn advantage (discounted return centred in its anchor group).
+    # "potential" adds PGPO's potential-guided term: each anchor state's potential is the mean
+    # return of the group's turns from it; a turn's transition value r + gamma * potential(next)
+    # - potential(current) (0 after the last turn) is centred in its anchor group and weighted
+    # by potential_beta * (1 - group success rate) ** potential_alpha.
+    turn_advantage: Literal["return", "potential"] = "return"
+    potential_gamma: float = 1.0
+    potential_alpha: float = 2.0
+    potential_beta: float = 1.0
 
     def __post_init__(self) -> None:
         _validate_settings(self.id, self.revision)
         if self.num_prompts_per_step < 1 or self.num_generations < 2:
             raise ValueError("SAMPO requires positive prompt groups and at least two generations")
+        if self.turn_anchor not in {"observation", "progress"}:
+            raise ValueError("SAMPO turn_anchor must be 'observation' or 'progress'")
+        if self.turn_advantage not in {"return", "potential"}:
+            raise ValueError("SAMPO turn_advantage must be 'return' or 'potential'")
+        if self.turn_anchor == "progress" and (self.goal_credit != "none" or self.anchor_fallback != "none"):
+            raise ValueError("SAMPO progress anchors replace goal credit and the anchor fallback")
+        if not 0 < self.potential_gamma <= 1 or not math.isfinite(self.potential_gamma):
+            raise ValueError("SAMPO potential_gamma must be in (0, 1]")
+        if not all(math.isfinite(value) and value >= 0 for value in (self.potential_alpha, self.potential_beta)):
+            raise ValueError("SAMPO potential_alpha and potential_beta must be finite and non-negative")
         if not self.refill_groups and self.policy_updates is not None:
             raise ValueError("SAMPO without group refill requires the trainer-native update path")
         if self.policy_ratio not in {"sequence", "token"}:

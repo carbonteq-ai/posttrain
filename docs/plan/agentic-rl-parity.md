@@ -49,6 +49,11 @@ advantages, SAMPO's `outcome_reward` / `length_bonus`, `SAMPOSettings.policy_rat
 - [x] (2026-12-11 02:40) Verifiers bridge projects reward evidence for SAMPO too
   (`integrations/verifiers.py`); before, SAMPO rollouts had none, so the SAMPO outcome reward
   raised InvalidRewardEvidence on the first collection (run bfda060c).
+- [x] (2026-12-11 04:30) KnowGPO progress anchors and PGPO potential advantages for SAMPO (user:
+  third 64-task experiment): `SAMPOSettings.turn_anchor` ("observation" | "progress") and
+  `turn_advantage` ("return" | "potential", with `potential_gamma`, `potential_alpha`,
+  `potential_beta`); `sampo_advantages.progress_identities`; tests include a hand-computed PGPO
+  example. Train + jobs: 1348 passed, 78 skipped.
 - [ ] Full validation ladder on the branch; then the experiments in the project plan.
 
 ## Surprises & Discoveries
@@ -106,6 +111,23 @@ advantages, SAMPO's `outcome_reward` / `length_bonus`, `SAMPOSettings.policy_rat
   Date/Author: 2026-12-11, Claude.
 - Decision: weight decay (old runner 0.01, here 0.0) and asymmetric clipping (inert: the
   PPO ratio is 1 with one update per batch) are left unchanged.
+  Date/Author: 2026-12-11, Claude.
+
+- Decision: PGPO's transition value uses the temporal-difference form r_t + gamma * potential(next)
+  - potential(current), with potential 0 after the last turn. With PGPO's sparse rewards (r_t = 0 except
+  the final reward) this is exactly its Eq. 7 including the terminal case; with our dense per-turn
+  rewards it credits the turn's own reward as well as the state it leads to.
+  Date/Author: 2026-12-11, Claude.
+- Decision: keep the episode advantage alongside PGPO's step terms (PGPO drops it, citing HGPO;
+  KnowGPO keeps it with weight 0.7) and centre within groups without dividing by the spread (PGPO and
+  KnowGPO standardize). Our episode reward carries success and harm, and dividing tiny spreads would
+  inflate noise in 4-attempt groups, as for the length bonus.
+  Date/Author: 2026-12-11, Claude.
+- Decision: progress anchors key a turn by the manifest goals first reached and the harm debit
+  incurred in earlier turns (KnowGPO groups by the knowledge state a step starts from); the goal
+  weights and harm debits, reported outside turn_reward by the environment's group_relative channel,
+  are added back into each turn's step reward, so the per-turn reward is unchanged and only grouping
+  differs.
   Date/Author: 2026-12-11, Claude.
 
 ## Outcomes & Retrospective
