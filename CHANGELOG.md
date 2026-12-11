@@ -14,6 +14,7 @@ Series overviews: [v0.4 release notes](docs/releases/v0.4.md) and
 - TRL training loads every model family through `AutoModelForCausalLM`.
   Transformers already resolves Gemma 4 to its multimodal class, so the Gemma 4
   special case is gone and each family loads the same class as before.
+- The supervised job-kind image gains torchvision, which the Qwen3.5 and Gemma 4 processors need.
 
 ## 0.5.1 - 2026-12-11
 
