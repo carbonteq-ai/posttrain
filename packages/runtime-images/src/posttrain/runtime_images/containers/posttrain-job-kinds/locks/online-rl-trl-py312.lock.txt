@@ -2392,7 +2392,7 @@ triton==3.8.0 ; sys_platform != 'darwin' and sys_platform != 'emscripten' and sy
     #   torch
     #   xgrammar
 
-trl @ https://pypi.lan/carbonteq/dev/+f/9b9/ad1178c6f7364/trl-1.20.0.dev3-py3-none-any.whl#sha256=9b9ad1178c6f7364084d02583c8fe02031601db72d84071e9eca0307c8e144b6
+trl @ https://pypi.lan/carbonteq/dev/+f/c62/9b7bf4b4213af/trl-1.20.0.dev4-py3-none-any.whl#sha256=c629b7bf4b4213afc5740ffb22adf7830eced8e817620c0dcac6cf088263dfb4
     # via posttrain-train
 
 truststore==0.10.4 ; sys_platform != 'emscripten' \
