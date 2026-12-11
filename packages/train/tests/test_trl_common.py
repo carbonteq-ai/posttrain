@@ -71,11 +71,58 @@ def test_causal_lm_auto_class_keeps_each_family_on_its_trained_class() -> None:
     pytest.importorskip("transformers")
     from transformers.models.auto.modeling_auto import MODEL_FOR_CAUSAL_LM_MAPPING_NAMES
 
-    # Training loads every family through AutoModelForCausalLM: Gemma 4 must stay on its multimodal
-    # class, Qwen3.5 on its text-only class and LFM2.5 on its causal LM.
+    # Training loads every family through AutoModelForCausalLM: Gemma 4 (E2B, E4B and 31B are `gemma4`, 12B is
+    # `gemma4_unified`) must stay on its multimodal class, Qwen3.5 on its text-only class and LFM2.5 on its causal LM.
     assert MODEL_FOR_CAUSAL_LM_MAPPING_NAMES["gemma4"] == "Gemma4ForConditionalGeneration"
+    assert MODEL_FOR_CAUSAL_LM_MAPPING_NAMES["gemma4_unified"] == "Gemma4UnifiedForConditionalGeneration"
     assert MODEL_FOR_CAUSAL_LM_MAPPING_NAMES["qwen3_5"] == "Qwen3_5ForCausalLM"
     assert MODEL_FOR_CAUSAL_LM_MAPPING_NAMES["lfm2"] == "Lfm2ForCausalLM"
+
+
+def test_gemma4_checkpoint_loads_identically_through_causal_and_multimodal_auto_classes(tmp_path: Path) -> None:
+    torch = pytest.importorskip("torch")
+    transformers = pytest.importorskip("transformers")
+    config = transformers.Gemma4Config(
+        text_config={
+            "vocab_size": 99,
+            "hidden_size": 32,
+            "intermediate_size": 37,
+            "num_hidden_layers": 2,
+            "num_attention_heads": 2,
+            "num_key_value_heads": 1,
+            "head_dim": 8,
+            "layer_types": ["sliding_attention", "full_attention"],
+            "sliding_window": 16,
+            "vocab_size_per_layer_input": 99,
+            "hidden_size_per_layer_input": 16,
+            "num_kv_shared_layers": 0,
+        },
+        vision_config={
+            "hidden_size": 16,
+            "intermediate_size": 32,
+            "num_hidden_layers": 1,
+            "num_attention_heads": 2,
+            "num_key_value_heads": 2,
+            "head_dim": 8,
+            "patch_size": 5,
+            "position_embedding_size": 128,
+        },
+        audio_config=None,
+    )
+    torch.manual_seed(0)
+    transformers.Gemma4ForConditionalGeneration(config).save_pretrained(tmp_path)
+
+    # The loader used AutoModelForMultimodalLM for Gemma 4; AutoModelForCausalLM must build the same model.
+    causal, causal_info = transformers.AutoModelForCausalLM.from_pretrained(tmp_path, output_loading_info=True)
+    multimodal = transformers.AutoModelForMultimodalLM.from_pretrained(tmp_path)
+    assert type(causal) is type(multimodal) is transformers.Gemma4ForConditionalGeneration
+    assert not causal_info["missing_keys"] and not causal_info["unexpected_keys"]
+    causal_state, multimodal_state = causal.state_dict(), multimodal.state_dict()
+    assert causal_state.keys() == multimodal_state.keys()
+    assert all(torch.equal(causal_state[name], multimodal_state[name]) for name in causal_state)
+    ids = torch.tensor([[1, 2, 3, 4]])
+    with torch.no_grad():
+        assert torch.equal(causal(input_ids=ids).logits, multimodal(input_ids=ids).logits)
 
 
 def test_trainable_model_loader_honors_requested_dtype() -> None:
