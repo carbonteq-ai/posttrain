@@ -47,6 +47,27 @@ LFM25_26B_RENDERER_CONTRACT = RendererContract(
     ),
 )
 
+# LFM2.5-VL (vision): the model repository's own chat template, which places <image> markers for image parts; the
+# packaged tool-chat templates above serialize non-string content as JSON, so they cannot carry images. One native
+# mode, no template switches.
+LFM25_VL_RENDERER_CONTRACT = RendererContract(
+    id="lfm2.5-vl@1",
+    model_family="lfm2.5",
+    conversation=ConversationProfile(
+        chat_template=ChatTemplate("tokenizer"),
+        roles=("system", "user", "assistant", "tool"),
+        reasoning_modes=(ReasoningMode("native"),),
+        default_reasoning_mode="native",
+        tool_calls=ToolCallProtocol(
+            id="lfm2_pythonic",
+            assistant_format="Python call list",
+            start_token="<|tool_call_start|>",
+            end_token="<|tool_call_end|>",
+        ),
+        strips_past_reasoning=True,
+    ),
+)
+
 LFM_25_12B_THINKING = ModelVariant(
     id="lfm2.5-1.2b-thinking",
     artifact=HubModelRef(

@@ -149,8 +149,13 @@ class PythonDatasetBuilder:
     target: str
     code_digest: str | None = None
     dependency_lock_digest: str | None = None
+    # How long the builder process may run. Not part of the dataset's identity: it changes when a build is given
+    # up on, never what it produces.
+    timeout_seconds: float = 300.0
 
     def __post_init__(self) -> None:
+        if not self.timeout_seconds > 0:
+            raise ContractError("Python dataset builder timeout must be positive")
         if not self.target.strip() or self.target.count(":") != 1:
             raise ContractError("Python dataset builder target must use module:callable syntax")
         module, callable_name = self.target.split(":", maxsplit=1)

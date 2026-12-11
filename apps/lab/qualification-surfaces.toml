@@ -317,3 +317,14 @@ replacement = "the TRL kind image GPU release gate with fla-core and causal-conv
 tests = []
 parity = ["check fla-core and causal-conv1d against the Transformers torch reference", "time the Qwen3.5 LoRA actor step and compare vLLM and HF log-probs"]
 deletion_condition = "causal-conv1d is published and locked and the kind image qualification exercises both kernels."
+
+[[surfaces]]
+id = "multimodal-sft-qualification"
+path = "scripts/qualification/multimodal_sft_qualification.py"
+kind = "direct-launcher"
+owner = "lab"
+transition = "retire"
+replacement = "a Lab visual SFT qualification work package on the republished supervised job-kind image"
+tests = []
+parity = ["train image-and-text SFT through run_sft on one GPU", "check the adapter reloads and serves with images"]
+deletion_condition = "Image SFT qualification runs through the public Lab lifecycle on a published supervised image."

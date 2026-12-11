@@ -29,6 +29,7 @@ from .adapters import (
     to_huggingface_preference_rows,
     to_huggingface_sft_rows,
 )
+from .assets import ASSET_DIRECTORY, AssetWriter, manifest_assets, read_manifest_assets, verify_assets
 from .definitions import (
     BuiltDatasetSource,
     DatasetAccessPolicy,
@@ -232,9 +233,15 @@ def _decode_typed_built_source(source: Mapping[str, object], ref: CatalogRef) ->
     raw_inputs = source.get("inputs")
     if (
         not isinstance(builder, Mapping)
-        or set(builder).difference({"kind", "target"})
+        or set(builder).difference({"kind", "target", "timeout_seconds"})
         or builder.get("kind") != "python"
         or not isinstance(builder.get("target"), str)
+        or (
+            "timeout_seconds" in builder
+            and (
+                isinstance(builder["timeout_seconds"], bool) or not isinstance(builder["timeout_seconds"], int | float)
+            )
+        )
         or not isinstance(raw_inputs, Mapping)
     ):
         raise ContractError(f"dataset catalog entry {ref.id!r} built source has an invalid Python builder")
@@ -274,7 +281,9 @@ def _decode_typed_built_source(source: Mapping[str, object], ref: CatalogRef) ->
     if expected is not None and not isinstance(expected, str):
         raise ContractError(f"dataset catalog entry {ref.id!r} expected content digest must be a string")
     return BuiltDatasetSource(
-        builder=PythonDatasetBuilder(builder["target"]),
+        builder=PythonDatasetBuilder(
+            builder["target"], timeout_seconds=float(cast(float, builder.get("timeout_seconds", 300.0)))
+        ),
         inputs=cast(Mapping[str, Any], inputs),
         expected_content_sha256=expected,
     )
@@ -315,11 +324,15 @@ def materialize_dataset(
     if data_path.is_file() and manifest_path.is_file():
         return _read_materialization(plan, data_path, manifest_path, created=False)
 
+    assets = AssetWriter(destination / ASSET_DIRECTORY)
     rows = tuple(
-        _source_rows(
-            plan,
-            project_root=project_root,
-            input_root=resolved_input_root,
+        _externalize(
+            assets,
+            _source_rows(
+                plan,
+                project_root=project_root,
+                input_root=resolved_input_root,
+            ),
         )
     )
     dataset_id = plan.id.rsplit("@", maxsplit=1)[0]
@@ -347,6 +360,8 @@ def materialize_dataset(
         "examples": len(normalized),
         "data": data_path.name,
     }
+    if assets.records:
+        manifest["assets"] = manifest_assets(list(assets.records.values()))
     manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return _read_materialization(plan, data_path, manifest_path, created=True)
 
@@ -410,12 +425,19 @@ def _materialize_typed_dataset(
     cache_parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f".{fingerprint[:12]}-", dir=cache_parent))
     try:
+        builder_workspace = staging / "builder"
         rows = run_typed_builder(
             source,
             project_root=project_root,
             input_root=resolved_input_root,
-            workspace=staging / "builder",
+            workspace=builder_workspace,
+            timeout_seconds=source.builder.timeout_seconds,
         )
+        # Builders hand over images as files in their workspace; store them content-addressed, then drop the
+        # workspace so the cache holds each image once.
+        assets = AssetWriter(staging / ASSET_DIRECTORY, builder_workspace=builder_workspace)
+        rows = tuple(_externalize(assets, rows))
+        shutil.rmtree(builder_workspace, ignore_errors=True)
         dataset_id = plan.id.rsplit("@", maxsplit=1)[0]
         try:
             dataset = _adapt_rows(plan, rows, dataset_id=dataset_id)
@@ -465,6 +487,8 @@ def _materialize_typed_dataset(
             "size_bytes": len(serialized.encode("utf-8")),
             "data": data_path.name,
         }
+        if assets.records:
+            manifest["assets"] = manifest_assets(list(assets.records.values()))
         staging_manifest.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         # Validate before promotion; an incomplete staging directory is never a
         # cache hit.  ``_read_materialization`` also checks output digest.
@@ -810,6 +834,11 @@ def _normalized_project_input_path(configured: str) -> str:
     return configured
 
 
+def _externalize(assets: AssetWriter, rows: Iterable[Mapping[str, Any]]) -> Iterable[Mapping[str, Any]]:
+    for row in rows:
+        yield cast(Mapping[str, Any], assets.externalize(row))
+
+
 def _read_materialization(
     plan: DatasetLoadPlan,
     data_path: Path,
@@ -844,6 +873,8 @@ def _read_materialization(
     examples = manifest.get("examples")
     if not isinstance(examples, int) or examples < 1:
         raise ContractError(f"materialized dataset cache has invalid example count at {manifest_path}")
+    # Every asset is hashed when it is first stored; later reads check presence and size only.
+    verify_assets(data_path.parent / ASSET_DIRECTORY, read_manifest_assets(manifest), hash_bytes=created)
     return DatasetMaterialization(
         selection_id=plan.id,
         selection_revision=plan.revision,

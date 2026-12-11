@@ -9,11 +9,41 @@ Series overviews: [v0.4 release notes](docs/releases/v0.4.md) and
 
 ## Unreleased
 
+### Added
+
+- `train.sft` trains LoRA adapters on image-and-text conversations for models that declare image input (Qwen3.5,
+  Gemma 4).
+  Images are OpenAI `image_url` content parts. Materialization stores each image once as `assets/<sha256>` beside
+  `data.jsonl` and rewrites the part to `posttrain-asset:sha256:<sha256>`, so the dataset digest covers every image
+  while `data.jsonl` stays small; sources supply images as `data:` URLs or, from typed builders, as `file://` URLs
+  inside the builder workspace. Job packaging copies and verifies the assets, the dataset lock records their list
+  digest, and the runtime admits exactly the locked files. The renderer expands images with the model's processor at
+  its pinned
+  revision; the trainer loads the multimodal model class, keeps LoRA on the language model, never supervises image
+  placeholder tokens, refuses image examples longer than `max_length`, and rebuilds pixel tensors per batch,
+  checking each batch's image placeholders against its image features.
+  `train/data/images` and `train/data/image_tokens` report what was trained on.
+- `SupervisedExample.image_count`, `SupervisedDataset.modalities`, `posttrain.data.message_image_parts` and the asset
+  helpers (`dataset_asset_root`, `resolve_asset_url`, `read_manifest_assets`, `asset_list_digest`).
+- SFT backend option `drop_rows_over_max_length`: leave out examples longer than `loop.max_length` instead of
+  truncating text or refusing images, reported as `train/data/dropped_examples` and an `sft_examples_dropped` event.
+- Typed dataset builders accept `builder.timeout_seconds` (default 300), outside the dataset's identity.
+- Renderer contract `lfm2.5-vl@1` for LFM2.5-VL: the model repository's own chat template, which carries image parts
+  (the packaged LFM2.5 tool-chat templates serialize non-string content as JSON).
+
 ### Changed
 
 - TRL training loads every model family through `AutoModelForCausalLM`.
   Transformers already resolves Gemma 4 to its multimodal class, so the Gemma 4
   special case is gone and each family loads the same class as before.
+- Supervised and preference messages refuse image parts that are not base64 data URLs or packaged asset references,
+  and materialized datasets never store inline images. This is breaking for
+  data that carried remote or path images: `supervised_from_verifiers` and the Hugging Face adapter previously kept
+  such parts and training silently ignored them; the dataset now fails to load and names the example.
+- `train.sft` refuses an image dataset for a model without image capability or with a QLoRA or full update, and
+  `train.dpo` refuses preference
+  examples with images, instead of silently training on the text.
+- The supervised job-kind image gains torchvision, which the Qwen3.5 and Gemma 4 processors need.
 
 ## 0.5.1 - 2026-12-11
 
