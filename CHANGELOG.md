@@ -28,6 +28,8 @@ Series overviews: [v0.4 release notes](docs/releases/v0.4.md) and
 - SFT backend option `drop_rows_over_max_length`: leave out examples longer than `loop.max_length` instead of
   truncating text or refusing images, reported as `train/data/dropped_examples` and an `sft_examples_dropped` event.
 - Typed dataset builders accept `builder.timeout_seconds` (default 300), outside the dataset's identity.
+- Renderer contract `lfm2.5-vl@1` for LFM2.5-VL: the model repository's own chat template, which carries image parts
+  (the packaged LFM2.5 tool-chat templates serialize non-string content as JSON).
 
 ### Changed
 
