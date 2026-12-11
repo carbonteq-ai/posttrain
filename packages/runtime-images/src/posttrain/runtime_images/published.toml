@@ -15,7 +15,7 @@
 # framework release may reuse an image only when its runtime inputs still match.
 
 schema_version = 1
-framework_version = "0.5.0"
+framework_version = "0.5.1"
 default_prefix = "registry.lan/carbonteq"
 
 [base]
@@ -37,10 +37,10 @@ provided_packages = ["verifiers", "carbonteq-renderers"]
 
 [kinds.online-rl-trl-py312]
 repository = "posttrain-kind-online-rl-trl-py312"
-digest = "sha256:705393f954e54711d089d4394ebb800172b654002d93b431b50499b1f0e5be89"
-lock_digest = "f0bb0d356fcac54b3867732b6c00820c9f58b1e1cf778c247584e314343d99a6"
+digest = "sha256:58ff0d4bffe761700d735202c4384dbdf238dc49f372a86164b8e59d5d6475ae"
+lock_digest = "7786ccde9659afd3f3db47e9e784a9567442776c21baa3c2f0db8f08533c63cb"
 constraint_lock = "containers/posttrain-job-kinds/locks/online-rl-trl-py312.lock.txt"
-runtime_source_digest = "952cf7d53e935c803a828f2add229b95631039d1c219baa009a398f94e35e583"
+runtime_source_digest = "3b52c7301eddcf25bc9b45c86db72e982f54e811d90c3607a7ddf455485d19e8"
 base_digest = "sha256:85e5f2f7093ad3f21f7fc33ca5578a1e1b862aea67825825646c2b3a7d42cb55"
 provided_packages = ["verifiers", "carbonteq-renderers"]
 
@@ -69,10 +69,10 @@ base_digest = "sha256:85e5f2f7093ad3f21f7fc33ca5578a1e1b862aea67825825646c2b3a7d
 
 [kinds.supervised]
 repository = "posttrain-kind-supervised"
-digest = "sha256:0f4b9798c0316929d289f75d366a15210dcf91b7093bc5c1a3aacf56684c0c4f"
-lock_digest = "a8ca376a7ad0ed3cbbd77c559c571ba5c3de19332fe2101b8a55c713ffa31d37"
+digest = "sha256:e1a4d0c349804d380f1325f9a0d0fe3201022e90911ace72122dd0dcb5926a6d"
+lock_digest = "0afd362b1d8bb89cae48bdd59f95f92ac70bffe96d86b495385549a19d2310f4"
 constraint_lock = "containers/posttrain-job-kinds/locks/supervised.lock.txt"
-runtime_source_digest = "d538fddac5787c4685f69ac1392c6fd890fa4554edcd21a2cc43ca78a05300e4"
+runtime_source_digest = "9494818e9379ce2f1c6199f9710e61686e5d08f28836ff5c792cac9f7842c009"
 base_digest = "sha256:85e5f2f7093ad3f21f7fc33ca5578a1e1b862aea67825825646c2b3a7d42cb55"
 
 [kinds.transform]
