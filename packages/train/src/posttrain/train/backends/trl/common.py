@@ -44,6 +44,8 @@ def framework_imports() -> dict[str, Any]:
         from peft import LoraConfig, PeftModel, get_peft_model, prepare_model_for_kbit_training
         from transformers import (
             AutoModelForCausalLM,
+            AutoModelForMultimodalLM,
+            AutoProcessor,
             AutoTokenizer,
             BitsAndBytesConfig,
             TrainerCallback,
@@ -60,6 +62,8 @@ def framework_imports() -> dict[str, Any]:
         "get_peft_model": get_peft_model,
         "prepare_model_for_kbit_training": prepare_model_for_kbit_training,
         "AutoModelForCausalLM": AutoModelForCausalLM,
+        "AutoModelForMultimodalLM": AutoModelForMultimodalLM,
+        "AutoProcessor": AutoProcessor,
         "AutoTokenizer": AutoTokenizer,
         "BitsAndBytesConfig": BitsAndBytesConfig,
         "TrainerCallback": TrainerCallback,
@@ -235,6 +239,16 @@ def load_tokenizer(model: ModelVariant, imports: dict[str, Any]) -> Any:
     return tokenizer
 
 
+def load_processor(model: ModelVariant, imports: dict[str, Any]) -> Any:
+    """Load the model's image processor at the variant's pinned revision."""
+
+    return imports["AutoProcessor"].from_pretrained(
+        model.base.repo_id,
+        revision=model.base.revision,
+        trust_remote_code=model.provenance.get("trust_remote_code") is True,
+    )
+
+
 def load_trainable_model(
     model: ModelVariant,
     update: ParameterUpdatePlan,
@@ -242,7 +256,12 @@ def load_trainable_model(
     imports: dict[str, Any],
     *,
     model_dtype: str = "bfloat16",
+    multimodal: bool = False,
 ) -> Any:
+    """Load the trainable base and wrap it in the update plan's adapter.
+
+    ``multimodal`` loads the class that carries the vision tower and keeps the adapter on the language model.
+    """
     torch = imports["torch"]
     if isinstance(update, QuantizationAwareUpdate):
         raise ValueError("the TRL adapter does not yet implement quantization-aware updates")
@@ -265,7 +284,9 @@ def load_trainable_model(
         if isinstance(update, QLoRAUpdate)
         else None
     )
-    base = load_pretrained_base(model, imports, dtype=dtype, quantization_config=quantization_config)
+    base = load_pretrained_base(
+        model, imports, dtype=dtype, quantization_config=quantization_config, multimodal=multimodal
+    )
     base.config.use_cache = False
     if isinstance(update, QLoRAUpdate):
         base = imports["prepare_model_for_kbit_training"](
@@ -277,6 +298,11 @@ def load_trainable_model(
         if update.kind == "full":
             return base
         assert isinstance(update, (LoRAUpdate, QLoRAUpdate))
+        lora_options: dict[str, Any] = {}
+        if multimodal:
+            from .multimodal import language_model_exclusion
+
+            lora_options["exclude_modules"] = language_model_exclusion(base)
         config = imports["LoraConfig"](
             r=update.rank,
             lora_alpha=update.alpha,
@@ -284,6 +310,7 @@ def load_trainable_model(
             target_modules=_peft_target_modules(update.target_modules),
             bias="none",
             task_type="CAUSAL_LM",
+            **lora_options,
         )
         return imports["get_peft_model"](base, config)
     if model.form not in {"adapter", "peft-adapter"}:
@@ -299,6 +326,7 @@ def load_pretrained_base(
     *,
     dtype: Any,
     quantization_config: Any = None,
+    multimodal: bool = False,
 ) -> Any:
     """Load a variant's pinned base model on the first GPU."""
     load_options: dict[str, Any] = {
@@ -310,8 +338,10 @@ def load_pretrained_base(
     }
     if quantization_config is not None:
         load_options["quantization_config"] = quantization_config
-    # Transformers picks each family's causal-LM class (Gemma 4: its multimodal class; Qwen3.5: text-only).
-    return imports["AutoModelForCausalLM"].from_pretrained(model.base.repo_id, **load_options)
+    # Transformers picks each family's causal-LM class (Gemma 4: its multimodal class; Qwen3.5: text-only). Image
+    # training needs the vision tower whatever the family, so it loads the multimodal class.
+    factory = imports["AutoModelForMultimodalLM"] if multimodal else imports["AutoModelForCausalLM"]
+    return factory.from_pretrained(model.base.repo_id, **load_options)
 
 
 # Vision-language checkpoints (for example Qwen3.5 loaded as ...ForConditionalGeneration) name their
@@ -1001,6 +1031,7 @@ __all__ = [
     "emit_runtime_versions",
     "finish_training",
     "framework_imports",
+    "load_processor",
     "load_tokenizer",
     "load_trainable_model",
     "preserve_recovery_checkpoint_after_error",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import math
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -20,12 +21,14 @@ from .common import (
     emit_runtime_versions,
     finish_training,
     framework_imports,
+    load_processor,
     load_tokenizer,
     load_trainable_model,
     preserve_recovery_checkpoint_after_error,
     trainer_arguments,
     trainer_lifecycle,
 )
+from .multimodal import MULTIMODAL_KEY, MultimodalSFTCollator
 from .precision_runtime import require_default_precision
 
 
@@ -37,6 +40,14 @@ def run_sft(
     output_dir: Path,
 ) -> BackendTrainingResult:
     require_default_precision(request.training.backend_options, "SFT")
+    snapshots = (dataset_snapshot, *((validation_snapshot,) if validation_snapshot is not None else ()))
+    multimodal = any("image" in snapshot.modalities for snapshot in snapshots)
+    if multimodal and "image" not in request.model.capabilities.modalities:
+        # Checked before anything loads: an image dataset must never quietly train as text.
+        raise ValueError(
+            f"supervised data contains images, but model {request.model.id!r} accepts "
+            f"{', '.join(request.model.capabilities.modalities)} only"
+        )
     try:
         from trl.trainer.sft_config import SFTConfig  # pyright: ignore[reportMissingImports]
         from trl.trainer.sft_trainer import SFTTrainer  # pyright: ignore[reportMissingImports]
@@ -47,7 +58,27 @@ def run_sft(
     emit_runtime_versions(context, imports)
     with context.phase("model_loading", {"backend": "trl"}):
         tokenizer = load_tokenizer(request.model, imports)
-        model = load_trainable_model(request.model, request.training.update, request.settings.loop, imports)
+        processor = load_processor(request.model, imports) if multimodal else None
+        model = load_trainable_model(
+            request.model, request.training.update, request.settings.loop, imports, multimodal=multimodal
+        )
+    rendered: dict[str, RenderedSFTExample] = {}
+
+    def rows(split: str, rendered_samples: Sequence[RenderedSFTExample]) -> list[dict[str, Any]]:
+        result = []
+        for index, sample in enumerate(rendered_samples):
+            row: dict[str, Any] = {
+                "example_id": sample.id,
+                "input_ids": list(sample.input_ids),
+                "labels": list(sample.labels),
+            }
+            if multimodal:
+                key = f"{split}:{index}"
+                rendered[key] = sample
+                row[MULTIMODAL_KEY] = key
+            result.append(row)
+        return result
+
     with context.phase("data_preparation", {"backend": "trl"}):
         samples = render_supervised(
             tokenizer,
@@ -55,18 +86,10 @@ def run_sft(
             dataset_snapshot,
             request.training.renderer,
             max_length=request.settings.loop.max_length,
+            processor=processor,
         )
         _emit_rendered_profile(context, samples, request.settings.loop.max_length, "train/data")
-        dataset = imports["Dataset"].from_list(
-            [
-                {
-                    "example_id": sample.id,
-                    "input_ids": list(sample.input_ids),
-                    "labels": list(sample.labels),
-                }
-                for sample in samples
-            ]
-        )
+        dataset = imports["Dataset"].from_list(rows("train", samples))
         validation_dataset = None
         if validation_snapshot is not None:
             validation_samples = render_supervised(
@@ -75,6 +98,7 @@ def run_sft(
                 validation_snapshot,
                 request.training.renderer,
                 max_length=request.settings.loop.max_length,
+                processor=processor,
             )
             _emit_rendered_profile(
                 context,
@@ -82,18 +106,17 @@ def run_sft(
                 request.settings.loop.max_length,
                 "train/validation/data",
             )
-            validation_dataset = imports["Dataset"].from_list(
-                [
-                    {
-                        "example_id": sample.id,
-                        "input_ids": list(sample.input_ids),
-                        "labels": list(sample.labels),
-                    }
-                    for sample in validation_samples
-                ]
-            )
+            validation_dataset = imports["Dataset"].from_list(rows("validation", validation_samples))
     emit_parameter_counts(context, model, request.training.update)
     arguments = _sft_arguments(request, output_dir)
+    data_collator = None
+    if processor is not None:
+        # TRL's text collator would drop the image inputs; this one adds them per batch.
+        arguments["remove_unused_columns"] = False
+        forward = (model.get_base_model() if hasattr(model, "get_base_model") else model).forward
+        data_collator = MultimodalSFTCollator(
+            rendered, processor.image_processor, tokenizer.pad_token_id, inspect.signature(forward).parameters
+        )
     validation = request.settings.validation
     callback = callback_type(context, imports)()
     checkpoint_callback = checkpoint_callback_type(
@@ -114,6 +137,7 @@ def run_sft(
             train_dataset=dataset,
             eval_dataset=validation_dataset,
             processing_class=tokenizer,
+            data_collator=data_collator,
             callbacks=[callback, checkpoint_callback],
         )
     resume = str(request.resume_from.path) if request.resume_from is not None else None
@@ -237,6 +261,10 @@ def _emit_rendered_profile(
             f"{prefix}/sequence_length_max": lengths[-1],
         }
     )
+    images = sum(len(sample.image_parts) for sample in rendered)
+    if images:
+        image_tokens = sum(sum(kind != 0 for kind in sample.mm_token_type_ids or ()) for sample in rendered)
+        context.metrics({f"{prefix}/images": images, f"{prefix}/image_tokens": image_tokens})
 
 
 def _nearest_rank(values: list[int], quantile: float) -> int:

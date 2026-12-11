@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
 from posttrain.common import ModelVariant
-from posttrain.data import PreferenceDataset, SupervisedDataset
+from posttrain.data import PreferenceDataset, SupervisedDataset, message_image_parts
 
 from .profiles import TrainingRenderer
 
@@ -19,6 +20,10 @@ class RenderedSFTExample:
     labels: tuple[int, ...]
     source_length: int
     source_supervised_tokens: int
+    # Image examples only: per-token modality (0 text, 1 image) and the image parts in render order. Pixel tensors
+    # are not kept here; the multimodal collator rebuilds them per batch from these parts.
+    mm_token_type_ids: tuple[int, ...] | None = None
+    image_parts: tuple[Mapping[str, Any], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,8 +150,14 @@ def bridged_message_spans(rendered: Any, tail_start: int, prefix_tokens: int) ->
     )
 
 
-def create_renderer(tokenizer: Any, model: ModelVariant, renderer: TrainingRenderer) -> Any:
-    """Create the pinned renderer while honoring the shared conversation contract."""
+def create_renderer(
+    tokenizer: Any, model: ModelVariant, renderer: TrainingRenderer, *, processor: Any | None = None
+) -> Any:
+    """Create the pinned renderer while honoring the shared conversation contract.
+
+    ``processor`` is the model's image processor loaded at the pinned revision. Without it a multimodal renderer
+    would load one by repository name, at whatever revision is newest, the first time it meets an image.
+    """
 
     try:
         from renderers import (  # pyright: ignore[reportMissingImports]
@@ -159,7 +170,13 @@ def create_renderer(tokenizer: Any, model: ModelVariant, renderer: TrainingRende
     if template is not None:
         tokenizer.chat_template = template
     config = create_renderer_config(model, renderer)
-    return create(tokenizer, config)
+    active = create(tokenizer, config)
+    if processor is None:
+        return active
+    renderer_type = type(active)
+    if "processor" not in inspect.signature(renderer_type.__init__).parameters:
+        raise ValueError(f"the {renderer_type.__name__} renderer for {model.family} cannot render images")
+    return renderer_type(tokenizer, config, processor=processor)
 
 
 def render_supervised(
@@ -169,13 +186,18 @@ def render_supervised(
     renderer: TrainingRenderer,
     *,
     max_length: int,
+    processor: Any | None = None,
 ) -> tuple[RenderedSFTExample, ...]:
     try:
         from renderers import build_training_sample  # pyright: ignore[reportMissingImports]
     except ImportError as error:
         raise RuntimeError("install posttrain-train with the trl extra") from error
 
-    active_renderer = create_renderer(tokenizer, model, renderer)
+    if processor is None and "image" in dataset.modalities:
+        raise ValueError(
+            f"supervised dataset {dataset.id!r} contains images; rendering it requires the model processor"
+        )
+    active_renderer = create_renderer(tokenizer, model, renderer, processor=processor)
     rendered: list[RenderedSFTExample] = []
     for example in dataset.examples:
         messages = example.message_records()
@@ -190,6 +212,26 @@ def render_supervised(
         )
         source_ids = tuple(sample.token_ids)
         source_loss_mask = tuple(sample.loss_mask)
+        image_parts = tuple(part for message in messages for part in message_image_parts(message))
+        modality = tuple(sample.mm_token_type_ids or ()) if image_parts else ()
+        if image_parts:
+            media = sample.multi_modal_data
+            rendered_images = len(media.mm_items.get("image", ())) if media is not None else 0
+            if rendered_images != len(image_parts) or len(modality) != len(source_ids):
+                raise ValueError(
+                    f"supervised example {example.id!r} has {len(image_parts)} images but the renderer produced "
+                    f"{rendered_images}"
+                )
+            if len(source_ids) > max_length:
+                # Cutting inside an image's placeholder tokens would leave image features without positions.
+                raise ValueError(
+                    f"supervised example {example.id!r} renders to {len(source_ids)} tokens with images, over "
+                    f"max_length {max_length}; image examples are never truncated"
+                )
+            # Image placeholder tokens are model inputs, never targets, even inside a trainable message.
+            source_loss_mask = tuple(
+                include and kind == 0 for include, kind in zip(source_loss_mask, modality, strict=True)
+            )
         input_ids = source_ids[:max_length]
         loss_mask = source_loss_mask[:max_length]
         if len(input_ids) != len(loss_mask) or not any(loss_mask):
@@ -202,6 +244,8 @@ def render_supervised(
                 labels,
                 len(source_ids),
                 sum(source_loss_mask),
+                modality or None,
+                image_parts,
             )
         )
     return tuple(rendered)
@@ -218,6 +262,8 @@ def render_preferences(
     active_renderer = create_renderer(tokenizer, model, renderer)
     rendered: list[RenderedPreferenceExample] = []
     for example in dataset.examples:
+        if any(message_image_parts(message) for message in (*example.prompt, *example.chosen, *example.rejected)):
+            raise ValueError(f"preference example {example.id!r} contains images; DPO trains on text only")
         prompt_messages = example.prompt_records()
         chosen_messages = example.chosen_records()
         rejected_messages = example.rejected_records()
