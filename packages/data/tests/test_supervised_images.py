@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import base64
+import hashlib
+import json
 from pathlib import Path
 
 import pytest
-from posttrain.common import CatalogRef, JsonValue
+from posttrain.common import CatalogRef, ContractError, JsonValue
 from posttrain.data import (
     DatasetLoadPlan,
     PreferenceExample,
     SupervisedDataset,
     SupervisedExample,
+    dataset_asset_root,
     decode_dataset_selection,
     materialize_dataset,
     message_image_parts,
@@ -56,6 +59,7 @@ def test_inline_image_is_accepted_counted_and_reported() -> None:
     [
         image_part("https://example.com/page.png"),
         image_part("/data/page.png"),
+        image_part("posttrain-asset:sha256:not-a-digest"),
         image_part("data:text/plain;base64,aGVsbG8="),
         {"type": "image", "image": "page.png"},
     ],
@@ -75,43 +79,113 @@ def test_preference_examples_apply_the_same_image_rule() -> None:
         )
 
 
-def test_inline_images_survive_materialization_into_data_jsonl(tmp_path: Path) -> None:
-    url = f"data:image/png;base64,{PNG}"
-    (tmp_path / "data").mkdir()
+def built_plan(tmp_path: Path, builder_body: str, *, name: str = "images") -> DatasetLoadPlan:
+    """A typed built dataset whose builder module lives in the project at ``tmp_path``."""
+
+    (tmp_path / "data").mkdir(exist_ok=True)
     (tmp_path / "data" / "prompt.txt").write_text("Describe it.\n", encoding="utf-8")
-    builder = tmp_path / "datasets" / "build.py"
-    builder.parent.mkdir()
-    builder.write_text(
-        f"""def build():
-    image = {{"type": "image_url", "image_url": {{"url": {url!r}}}}}
-    return [{{"messages": [
-        {{"role": "user", "content": [image, {{"type": "text", "text": "Describe it."}}]}},
-        {{"role": "assistant", "content": "A red square."}},
-    ]}}]
-""",
-        encoding="utf-8",
-    )
+    (tmp_path / f"build_{name}.py").write_text(builder_body, encoding="utf-8")
     plan = decode_dataset_selection(
-        CatalogRef("dataset", "datasets/images@1"),
+        CatalogRef("dataset", f"datasets/{name}@1"),
         {
-            "id": "datasets/images@1",
+            "id": f"datasets/{name}@1",
             "revision": "1",
             "kind": "supervised",
             "source": {
                 "kind": "built",
-                "builder": {"kind": "python-file", "path": "datasets/build.py", "callable": "build"},
-                "inputs": ["data/prompt.txt"],
+                "builder": {"kind": "python", "target": f"build_{name}:build", "timeout_seconds": 60},
+                "inputs": {"prompt": {"kind": "local", "path": "data/prompt.txt"}},
             },
             "format": {"kind": "messages"},
         },
         {},
     )
     assert isinstance(plan, DatasetLoadPlan)
-    materialization = materialize_dataset(plan, state_dir=tmp_path / "state", project_root=tmp_path)
-    source = resolve_dataset_source(plan, state_dir=tmp_path / "state", project_root=tmp_path)
+    return plan
 
-    assert url in materialization.path.read_text(encoding="utf-8")
+
+ROW = """def row(url):
+    image = {"type": "image_url", "image_url": {"url": url}}
+    return {"messages": [
+        {"role": "user", "content": [image, {"type": "text", "text": "Describe it."}]},
+        {"role": "assistant", "content": "A red square."},
+    ]}
+"""
+
+
+def test_builder_images_become_content_addressed_assets(tmp_path: Path) -> None:
+    png = base64.b64decode(PNG)
+    plan = built_plan(
+        tmp_path,
+        ROW
+        + f"""
+import base64
+
+def build(context):
+    page = context.workspace / "pages" / "page-1.png"
+    page.parent.mkdir(parents=True)
+    page.write_bytes(base64.b64decode({PNG!r}))
+    # The same image twice, once as a workspace file and once inline: stored once.
+    return [row(page.as_uri()), row("data:image/png;base64,{PNG}")]
+""",
+    )
+    materialization = materialize_dataset(plan, state_dir=tmp_path / "state", project_root=tmp_path)
+    digest = hashlib.sha256(png).hexdigest()
+    root = materialization.path.parent
+
+    assert sorted(path.name for path in root.iterdir()) == ["assets", "data.jsonl", "manifest.json"]
+    assert (root / "assets" / digest).read_bytes() == png
+    assert [path.name for path in (root / "assets").iterdir()] == [digest]
+    assert PNG not in materialization.path.read_text(encoding="utf-8")
+    manifest = json.loads(materialization.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["assets"]["count"] == 1 and manifest["assets"]["files"] == [{"sha256": digest, "size": len(png)}]
+
+    source = resolve_dataset_source(plan, state_dir=tmp_path / "state", project_root=tmp_path)
     assert isinstance(source, SupervisedDataset)
     assert source.modalities == ("text", "image")
     (part,) = message_image_parts(source.examples[0].messages[0])
-    assert part["image_url"] == {"url": url}
+    assert part["image_url"] == {"url": f"posttrain-asset:sha256:{digest}"}
+    assert dataset_asset_root(source.metadata) == root / "assets"
+
+
+def test_text_datasets_keep_their_manifest_without_assets(tmp_path: Path) -> None:
+    plan = built_plan(
+        tmp_path,
+        """def build(context):
+    return [{"messages": [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello."}]}]
+""",
+        name="text",
+    )
+    materialization = materialize_dataset(plan, state_dir=tmp_path / "state", project_root=tmp_path)
+
+    assert "assets" not in json.loads(materialization.manifest_path.read_text(encoding="utf-8"))
+    assert not (materialization.path.parent / "assets").exists()
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("return [row('file:///etc/hostname')]", "outside the builder workspace"),
+        (
+            "target = context.workspace / 'real.png'\n    target.write_bytes(b'x')\n"
+            "    link = context.workspace / 'link.png'\n    link.symlink_to(target)\n"
+            "    return [row(link.as_uri())]",
+            "not a regular file",
+        ),
+        ("return [row('https://example.com/page.png')]", "base64 data:image URLs, or file:// URLs"),
+    ],
+)
+def test_builder_images_must_be_workspace_files_or_data_urls(tmp_path: Path, body: str, message: str) -> None:
+    plan = built_plan(tmp_path, ROW + f"\ndef build(context):\n    {body}\n", name="bad")
+    with pytest.raises(ContractError, match=message):
+        materialize_dataset(plan, state_dir=tmp_path / "state", project_root=tmp_path)
+
+
+def test_a_cached_dataset_with_a_missing_asset_is_refused(tmp_path: Path) -> None:
+    plan = built_plan(tmp_path, ROW + f"\ndef build(context):\n    return [row('data:image/png;base64,{PNG}')]\n")
+    materialization = materialize_dataset(plan, state_dir=tmp_path / "state", project_root=tmp_path)
+    for asset in (materialization.path.parent / "assets").iterdir():
+        asset.unlink()
+
+    with pytest.raises(ContractError, match="asset is missing or changed"):
+        materialize_dataset(plan, state_dir=tmp_path / "state", project_root=tmp_path)

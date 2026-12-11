@@ -21,6 +21,15 @@ from .api import (
     DatasetPrepareSource,
     prepare,
 )
+from .assets import (
+    ASSET_DIRECTORY,
+    AssetRecord,
+    asset_list_digest,
+    dataset_asset_root,
+    file_sha256,
+    read_manifest_assets,
+    resolve_asset_url,
+)
 from .catalog import (
     DATA_CATALOG_DECODERS,
     DatasetLoadPlan,
@@ -70,6 +79,8 @@ from .partitioning import (
 from .sources import PreferencePairSource, ScoredContinuation
 
 __all__ = [
+    "ASSET_DIRECTORY",
+    "AssetRecord",
     "DatasetDescriptor",
     "DatasetLoadPlan",
     "DatasetSelection",
@@ -112,7 +123,10 @@ __all__ = [
     "ToolRecord",
     "TraceSelection",
     "DATA_CATALOG_DECODERS",
+    "asset_list_digest",
+    "dataset_asset_root",
     "decode_dataset_selection",
+    "file_sha256",
     "load_materialized_dataset",
     "materialize_dataset",
     "message_image_parts",
@@ -122,6 +136,8 @@ __all__ = [
     "preferences_from_huggingface",
     "preferences_from_nemo",
     "partition_supervised_dataset",
+    "read_manifest_assets",
+    "resolve_asset_url",
     "prepare",
     "supervised_from_huggingface",
     "supervised_from_nemo",

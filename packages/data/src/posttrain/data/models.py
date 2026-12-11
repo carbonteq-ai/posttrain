@@ -12,6 +12,8 @@ from typing import Literal, Protocol, runtime_checkable
 
 from posttrain.common import JsonValue
 
+from .assets import DATA_URL, IMAGE_PART_TYPES, asset_digest, image_part_url
+
 _ID = re.compile(r"^[a-z0-9][a-z0-9._/-]*$")
 
 type MessageRecord = Mapping[str, JsonValue]
@@ -32,34 +34,30 @@ def _freeze_records(records: tuple[Mapping[str, JsonValue], ...]) -> tuple[Mappi
     return tuple(_freeze_mapping(record) for record in records)
 
 
-_IMAGE_PART_TYPES = frozenset({"image_url", "image"})
-_IMAGE_DATA_URL = re.compile(r"^data:image/[a-z0-9.+-]+;base64,(?P<body>[A-Za-z0-9+/=\s]+)$", re.IGNORECASE)
-
-
 def message_image_parts(message: Mapping[str, JsonValue]) -> tuple[Mapping[str, JsonValue], ...]:
     """Image content parts of one message, in order."""
 
     content = message.get("content")
     if not isinstance(content, list | tuple):
         return ()
-    return tuple(part for part in content if isinstance(part, Mapping) and part.get("type") in _IMAGE_PART_TYPES)
+    return tuple(part for part in content if isinstance(part, Mapping) and part.get("type") in IMAGE_PART_TYPES)
 
 
 def _validate_image_part(part: Mapping[str, JsonValue], *, field_name: str) -> None:
-    """Accept only images carried inline, so the dataset digest covers them and jobs need no network."""
+    """Accept only images whose bytes the dataset digest covers: inline data URLs or packaged assets."""
 
-    image_url = part.get("image_url")
-    url = image_url.get("url") if isinstance(image_url, Mapping) else None
-    match = _IMAGE_DATA_URL.match(url) if isinstance(url, str) else None
-    if part.get("type") != "image_url" or match is None:
+    url = image_part_url(part)
+    match = DATA_URL.match(url) if url is not None else None
+    if part.get("type") != "image_url" or url is None or (match is None and asset_digest(url) is None):
         raise ValueError(
-            f"{field_name} images must be OpenAI image_url parts with a base64 data:image/... URL; "
-            "remote URLs, paths and other image shapes are not supported"
+            f"{field_name} images must be OpenAI image_url parts with a base64 data:image/... URL or a "
+            "posttrain-asset:sha256:... reference; remote URLs, paths and other image shapes are not supported"
         )
-    try:
-        base64.b64decode(match.group("body"), validate=False)
-    except (binascii.Error, ValueError) as error:
-        raise ValueError(f"{field_name} image data URL is not valid base64") from error
+    if match is not None:
+        try:
+            base64.b64decode(match.group("body"), validate=False)
+        except (binascii.Error, ValueError) as error:
+            raise ValueError(f"{field_name} image data URL is not valid base64") from error
 
 
 def _freeze_messages(messages: tuple[MessageRecord, ...], *, field_name: str) -> tuple[MessageRecord, ...]:
