@@ -12,7 +12,9 @@ import base64
 import io
 import re
 from collections.abc import Iterable, Mapping
+from pathlib import Path
 from typing import Any
+from urllib.parse import unquote, urlparse
 
 from ...rendering import RenderedSFTExample
 
@@ -21,13 +23,18 @@ MULTIMODAL_KEY = "multimodal_key"
 
 
 def decode_image(part: Mapping[str, Any]) -> Any:
-    """Decode a validated ``image_url`` data-URL part into an RGB PIL image, as the renderer does."""
+    """Open an ``image_url`` part (an inline data URL or a resolved asset file) as an RGB PIL image."""
 
     from PIL import Image
 
-    url = part["image_url"]["url"]
-    _, _, body = str(url).partition(",")
-    image = Image.open(io.BytesIO(base64.b64decode(body)))
+    url = str(part["image_url"]["url"])
+    if url.startswith("file://"):
+        image = Image.open(Path(unquote(urlparse(url).path)))
+    elif url.startswith("data:"):
+        _, _, body = url.partition(",")
+        image = Image.open(io.BytesIO(base64.b64decode(body)))
+    else:
+        raise ValueError("image parts must be data URLs or resolved asset files")
     return image.convert("RGB") if image.mode != "RGB" else image
 
 

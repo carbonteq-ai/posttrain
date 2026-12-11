@@ -359,3 +359,96 @@ def test_two_sft_steps_with_run_sft_arguments_train_on_images_and_reload(tiny: d
         trainable=False,
     )
     assert any("lora_" in name for name, _ in reloaded.named_parameters())
+
+
+def asset_dataset(tmp_path: Path, color: str) -> SupervisedDataset:
+    """An image example stored as a packaged asset, the way a materialized dataset holds it."""
+
+    import hashlib
+
+    url = data_url(color)
+    image_bytes = base64.b64decode(url.partition(",")[2])
+    digest = hashlib.sha256(image_bytes).hexdigest()
+    (tmp_path / "assets").mkdir(exist_ok=True)
+    (tmp_path / "assets" / digest).write_bytes(image_bytes)
+    example = image_example(f"example/{color}", color)
+    messages = [dict(message) for message in example.messages]
+    messages[0] = {
+        **messages[0],
+        "content": [
+            {"type": "image_url", "image_url": {"url": f"posttrain-asset:sha256:{digest}"}},
+            {"type": "text", "text": "What colour is this image?"},
+        ],
+    }
+    return SupervisedDataset(
+        "assets",
+        "a" * 40,
+        (SupervisedExample(example.id, tuple(messages), (1,)),),
+        metadata={"materialized_path": str(tmp_path / "data.jsonl")},
+    )
+
+
+def test_packaged_asset_images_render_and_collate_like_inline_ones(tiny: dict[str, Any], tmp_path: Path) -> None:
+    import torch
+    from posttrain.train.backends.trl.multimodal import MULTIMODAL_KEY
+
+    (from_asset,) = render(tiny, asset_dataset(tmp_path, "red"))
+    (inline,) = render(tiny, dataset(image_example("example/red", "red")))
+
+    assert from_asset.input_ids == inline.input_ids and from_asset.labels == inline.labels
+    assert from_asset.image_parts[0]["image_url"]["url"].startswith("file://")
+    asset_batch = collator(tiny, (from_asset,))([{MULTIMODAL_KEY: "train:0"}])
+    inline_batch = collator(tiny, (inline,))([{MULTIMODAL_KEY: "train:0"}])
+    assert all(torch.equal(asset_batch[name], inline_batch[name]) for name in inline_batch)
+
+
+def test_an_asset_reference_without_its_dataset_directory_is_refused(tiny: dict[str, Any], tmp_path: Path) -> None:
+    from posttrain.common import ContractError
+
+    stray = replace(asset_dataset(tmp_path, "red"), metadata={})
+    with pytest.raises(ContractError, match="no asset directory"):
+        render(tiny, stray)
+
+
+def test_over_long_examples_are_dropped_and_reported_when_asked(tiny: dict[str, Any]) -> None:
+    from posttrain.train.rendering import render_supervised
+
+    short = SupervisedExample(
+        "example/text", ({"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello."}), (1,)
+    )
+    data = dataset(image_example("example/red", "red"), short)
+    dropped: list[str] = []
+    kept = render_supervised(
+        tiny["tokenizer"],
+        tiny["model"],
+        data,
+        tiny["renderer"],
+        max_length=48,
+        processor=tiny["processor"],
+        drop_over_max_length=True,
+        dropped=dropped,
+    )
+
+    assert dropped == ["example/red"]
+    assert [sample.id for sample in kept] == ["example/text"]
+
+
+def test_dropping_every_example_is_refused_and_partial_drops_are_recorded() -> None:
+    from posttrain.train.backends.trl.sft import _report_dropped
+
+    events: list[tuple[str, Any]] = []
+    metrics: list[Any] = []
+    capture = type(
+        "Capture",
+        (),
+        {
+            "event": lambda _self, name, attributes: events.append((name, attributes)),
+            "metrics": lambda _self, m: metrics.append(m),
+        },
+    )()
+    _report_dropped(capture, ["a"], 2, "train/data")  # pyright: ignore[reportArgumentType]
+
+    assert metrics == [{"train/data/dropped_examples": 1}]
+    assert events == [("sft_examples_dropped", {"population": "train/data", "count": 1, "example_ids": ["a"]})]
+    with pytest.raises(ValueError, match="every example in train/data exceeds"):
+        _report_dropped(capture, ["a", "b"], 2, "train/data")  # pyright: ignore[reportArgumentType]

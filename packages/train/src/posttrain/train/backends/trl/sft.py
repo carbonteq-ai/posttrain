@@ -84,6 +84,8 @@ def run_sft(
         return result
 
     with context.phase("data_preparation", {"backend": "trl"}):
+        drop = _backend_option_bool(request, "drop_rows_over_max_length", False)
+        dropped: list[str] = []
         samples = render_supervised(
             tokenizer,
             request.model,
@@ -91,11 +93,15 @@ def run_sft(
             request.training.renderer,
             max_length=request.settings.loop.max_length,
             processor=processor,
+            drop_over_max_length=drop,
+            dropped=dropped,
         )
+        _report_dropped(context, dropped, len(dataset_snapshot.examples), "train/data")
         _emit_rendered_profile(context, samples, request.settings.loop.max_length, "train/data")
         dataset = imports["Dataset"].from_list(rows("train", samples))
         validation_dataset = None
         if validation_snapshot is not None:
+            validation_dropped: list[str] = []
             validation_samples = render_supervised(
                 tokenizer,
                 request.model,
@@ -103,7 +109,10 @@ def run_sft(
                 request.training.renderer,
                 max_length=request.settings.loop.max_length,
                 processor=processor,
+                drop_over_max_length=drop,
+                dropped=validation_dropped,
             )
+            _report_dropped(context, validation_dropped, len(validation_snapshot.examples), "train/validation/data")
             _emit_rendered_profile(
                 context,
                 validation_samples,
@@ -187,6 +196,17 @@ def _observed_sft_trainer_type(parent: type[Any], context: RunContext) -> type[A
                 return super().evaluate(*args, **kwargs)
 
     return ObservedSFTTrainer
+
+
+def _report_dropped(context: RunContext, dropped: Sequence[str], total: int, prefix: str) -> None:
+    """Record examples left out for exceeding max_length; refuse a population with nothing left."""
+
+    if not dropped:
+        return
+    if len(dropped) == total:
+        raise ValueError(f"every example in {prefix} exceeds loop.max_length; nothing is left to train on")
+    context.metrics({f"{prefix}/dropped_examples": len(dropped)})
+    context.event("sft_examples_dropped", {"population": prefix, "count": len(dropped), "example_ids": list(dropped)})
 
 
 def _backend_option_bool(request: SFTRequest, name: str, default: bool) -> bool:

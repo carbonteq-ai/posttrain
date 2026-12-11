@@ -8,7 +8,13 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from posttrain.common import ModelVariant
-from posttrain.data import PreferenceDataset, SupervisedDataset, message_image_parts
+from posttrain.data import (
+    PreferenceDataset,
+    SupervisedDataset,
+    dataset_asset_root,
+    message_image_parts,
+    resolve_asset_url,
+)
 
 from .profiles import TrainingRenderer
 
@@ -187,7 +193,15 @@ def render_supervised(
     *,
     max_length: int,
     processor: Any | None = None,
+    drop_over_max_length: bool = False,
+    dropped: list[str] | None = None,
 ) -> tuple[RenderedSFTExample, ...]:
+    """Render supervised examples to token ids and labels.
+
+    An example longer than ``max_length`` is truncated when it is text, and refused when it carries images, since
+    cutting through image placeholders would misalign the image features. With ``drop_over_max_length`` every such
+    example is left out instead, and its id is appended to ``dropped``.
+    """
     try:
         from renderers import build_training_sample  # pyright: ignore[reportMissingImports]
     except ImportError as error:
@@ -198,9 +212,10 @@ def render_supervised(
             f"supervised dataset {dataset.id!r} contains images; rendering it requires the model processor"
         )
     active_renderer = create_renderer(tokenizer, model, renderer, processor=processor)
+    asset_root = dataset_asset_root(dataset.metadata)
     rendered: list[RenderedSFTExample] = []
     for example in dataset.examples:
-        messages = example.message_records()
+        messages = [_resolve_images(message, asset_root) for message in example.message_records()]
         tools = example.tool_records()
         trainable = {id(messages[index]) for index in example.trainable_message_indices}
         sample = build_training_sample(
@@ -212,6 +227,10 @@ def render_supervised(
         )
         source_ids = tuple(sample.token_ids)
         source_loss_mask = tuple(sample.loss_mask)
+        if drop_over_max_length and len(source_ids) > max_length:
+            if dropped is not None:
+                dropped.append(example.id)
+            continue
         image_parts = tuple(part for message in messages for part in message_image_parts(message))
         modality = tuple(sample.mm_token_type_ids or ()) if image_parts else ()
         if image_parts:
@@ -249,6 +268,21 @@ def render_supervised(
             )
         )
     return tuple(rendered)
+
+
+def _resolve_images(message: dict[str, Any], asset_root: Any) -> dict[str, Any]:
+    """Point a message's packaged-asset images at their files, so the renderer and collator can open them."""
+
+    content = message.get("content")
+    if not message_image_parts(message) or not isinstance(content, list):
+        return message
+    resolved = []
+    for part in content:
+        url = part.get("image_url", {}).get("url") if isinstance(part, Mapping) else None
+        if isinstance(url, str):
+            part = {**part, "image_url": {**part["image_url"], "url": resolve_asset_url(url, asset_root)}}
+        resolved.append(part)
+    return {**message, "content": resolved}
 
 
 def render_preferences(
