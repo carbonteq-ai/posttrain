@@ -22,7 +22,7 @@ trl = [
     "torch>=2.14,<2.15",
     "torchvision>=0.29.2,<0.30",
     "transformers>=5.25.1,<5.26",
-    "trl==1.20.0.dev3",
+    "trl==1.20.0.dev4",
     "peft>=0.22,<0.23",
     "datasets>=5.2,<5.3",
     "accelerate>=1.16,<1.17",
@@ -62,11 +62,11 @@ trl = { index = "carbonteq-dev" }
 carbonteq-renderers = { index = "carbonteq-dev" }
 
 [tool.posttrain.trl]
-version = "1.20.0.dev3"
-release-tag = "carbonteq-v1.20.0.dev3"
-source-revision = "d0f6fa306af16626841c1e635e5c710ca1663a71"
-wheel-sha256 = "9b9ad1178c6f7364084d02583c8fe02031601db72d84071e9eca0307c8e144b6"
-sdist-sha256 = "e4cc5052e3c479b6c0dd320d2eeb3fc9a1852d71218ba2f791db99444e5a2694"
+version = "1.20.0.dev4"
+release-tag = "carbonteq-v1.20.0.dev4"
+source-revision = "ac42db9a8f8a5283f4b02c17c78dbd75c0cd1f60"
+wheel-sha256 = "c629b7bf4b4213afc5740ffb22adf7830eced8e817620c0dcac6cf088263dfb4"
+sdist-sha256 = "c1c4e1de05e4b69bd3690305d3a8483ce6e86f43fc2ea8c0813f6f6fc07d5b35"
 
 [tool.posttrain.renderers]
 version = "0.1.12.post1.dev4"

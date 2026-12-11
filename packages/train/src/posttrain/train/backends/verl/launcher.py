@@ -81,6 +81,7 @@ def build_grpo_launch_plan(request: GRPORequest, output_dir: Path) -> VerlLaunch
     if problem is not None:
         raise ValueError(problem)
     _validate_adapter_continuation(request.policy, request.training.update)
+    _reject_group_reward_shaping(request)
     _validate_active_sampling_capacity(request)
     return _plan(
         request,
@@ -95,6 +96,16 @@ def build_grpo_launch_plan(request: GRPORequest, output_dir: Path) -> VerlLaunch
             "curriculum_from": request.curriculum_from.path if request.curriculum_from is not None else None,
         },
     )
+
+
+def _reject_group_reward_shaping(request: GRPORequest | SAMPORequest) -> None:
+    """Projected outcome rewards and the group length bonus are implemented on TRL only."""
+
+    settings = request.settings
+    if isinstance(settings, GRPOSettings) and (
+        settings.outcome_reward is not None or settings.length_bonus is not None
+    ):
+        raise ValueError("GRPO outcome_reward and length_bonus are supported on the TRL backend only, not veRL")
 
 
 def _validate_active_sampling_capacity(request: GRPORequest | SAMPORequest) -> None:
@@ -199,6 +210,7 @@ def build_sampo_launch_plan(request: SAMPORequest, output_dir: Path) -> VerlLaun
     if problem is not None:
         raise ValueError(problem)
     _validate_adapter_continuation(request.policy, request.training.update)
+    _reject_group_reward_shaping(request)
     _validate_active_sampling_capacity(request)
     from .worker import fork_native_names
 

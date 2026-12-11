@@ -3353,7 +3353,7 @@ requires-dist = [
     { name = "torch", marker = "extra == 'trl'", url = "https://download-r2.pytorch.org/whl/cu130/torch-2.14.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl" },
     { name = "torchvision", marker = "extra == 'trl'", specifier = ">=0.29.2,<0.30" },
     { name = "transformers", marker = "extra == 'trl'", specifier = ">=5.25.1,<5.26" },
-    { name = "trl", marker = "extra == 'trl'", specifier = "==1.20.0.dev3", index = "https://pypi.lan/carbonteq/dev/+simple/" },
+    { name = "trl", marker = "extra == 'trl'", specifier = "==1.20.0.dev4", index = "https://pypi.lan/carbonteq/dev/+simple/" },
     { name = "verifiers", marker = "extra == 'verifiers'", git = "https://github.com/carbonteq-ai/verifiers.git?rev=b735637e3b32ab4d6ca0c3b8a4f6729682ce4ce7" },
     { name = "vllm", marker = "extra == 'trl-vllm'", git = "https://github.com/carbonteq-ai/vllm.git?rev=e7fc2e7b193c4d8d83f9d68e72ee735a28f7a862" },
 ]
@@ -4807,7 +4807,7 @@ wheels = [
 
 [[package]]
 name = "trl"
-version = "1.20.0.dev3"
+version = "1.20.0.dev4"
 source = { registry = "https://pypi.lan/carbonteq/dev/+simple/" }
 dependencies = [
     { name = "accelerate" },
@@ -4823,9 +4823,9 @@ dependencies = [
     { name = "torch" },
     { name = "transformers" },
 ]
-sdist = { url = "https://pypi.lan/carbonteq/dev/+f/e4c/c5052e3c479b6/trl-1.20.0.dev3.tar.gz", hash = "sha256:e4cc5052e3c479b6c0dd320d2eeb3fc9a1852d71218ba2f791db99444e5a2694" }
+sdist = { url = "https://pypi.lan/carbonteq/dev/+f/c1c/4e1de05e4b69b/trl-1.20.0.dev4.tar.gz", hash = "sha256:c1c4e1de05e4b69bd3690305d3a8483ce6e86f43fc2ea8c0813f6f6fc07d5b35" }
 wheels = [
-    { url = "https://pypi.lan/carbonteq/dev/+f/9b9/ad1178c6f7364/trl-1.20.0.dev3-py3-none-any.whl", hash = "sha256:9b9ad1178c6f7364084d02583c8fe02031601db72d84071e9eca0307c8e144b6" },
+    { url = "https://pypi.lan/carbonteq/dev/+f/c62/9b7bf4b4213af/trl-1.20.0.dev4-py3-none-any.whl", hash = "sha256:c629b7bf4b4213afc5740ffb22adf7830eced8e817620c0dcac6cf088263dfb4" },
 ]
 
 [[package]]

@@ -55,6 +55,13 @@ class RolloutUpdateTotals:
                 {ROLLOUT_BATCH_SECONDS: batch_seconds}, step=step, attributes={"rollout_batch_ordinal": update.batches}
             )
 
+    def add_sums(self, step: int, sums: Mapping[str, float]) -> None:
+        """Add counts to a batch already recorded with `add_batch` (does not count another batch)."""
+
+        update = self._updates.setdefault(step, _Update())
+        for name, value in sums.items():
+            update.sums[name] = update.sums.get(name, 0.0) + float(value)
+
     def add_means(self, step: int, means: Mapping[str, tuple[float, float]]) -> None:
         update = self._updates.setdefault(step, _Update())
         for name, (mean, weight) in means.items():

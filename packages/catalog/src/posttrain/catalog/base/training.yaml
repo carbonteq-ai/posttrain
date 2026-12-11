@@ -190,7 +190,7 @@ training:
   training/qwen3.5-0.8b-trl-self-distill-lora@1:
     selection_type: training-binding
     revision: "1"
-    backend: trl@1.20.0.dev3
+    backend: trl@1.20.0.dev4
     renderer:
       id: qwen3.5-off-v1
       model_family: qwen3.5

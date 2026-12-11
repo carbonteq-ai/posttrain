@@ -118,7 +118,10 @@ class SAMPORequest:
             )
         projection = getattr(self.bridge, "reward_projection", None)
         selects_outcomes = getattr(projection, "turn_goal_prefix", None) is not None
-        if (self.settings.goal_credit != "none") != selects_outcomes:
+        # Progress anchors (turn_anchor "progress") read the same per-turn goal and harm outcomes
+        # to key their states, without goal-relative credit.
+        uses_outcomes = self.settings.goal_credit != "none" or self.settings.turn_anchor == "progress"
+        if uses_outcomes != selects_outcomes:
             raise ValueError(
                 "SAMPO goal-relative turn credit and a reward projection with turn_goal_prefix and "
                 "turn_harm_key are selected together"

@@ -323,13 +323,103 @@ def load_pretrained_base(
     return trainable_model_factory(model, imports).from_pretrained(model.base.repo_id, **load_options)
 
 
+# Vision-language checkpoints (for example Qwen3.5 loaded as ...ForConditionalGeneration) name their
+# text layers "model.language_model.layers.*"; the text-only causal-LM class names them "model.layers.*".
+_LANGUAGE_MODEL_SEGMENT = ".language_model."
+
+
 def load_peft_adapter(base: Any, model: ModelVariant, imports: dict[str, Any], *, trainable: bool) -> Any:
-    """Apply a variant's materialized PEFT adapter to its loaded base."""
+    """Apply a variant's materialized PEFT adapter to its loaded base, refusing a partial load.
+
+    PEFT only warns when adapter weights match no module and leaves those LoRA weights freshly
+    initialised, which silently trains or scores a different model. Adapter keys that differ from
+    the loaded base only by the vision-language ``language_model`` segment are translated; any
+    adapter weight that still does not land raises.
+    """
     if not isinstance(model.artifact, LocalArtifactRef):
         raise ValueError("the host must materialize a remote adapter artifact before training")
     if not model.artifact.path.is_dir():
         raise FileNotFoundError(model.artifact.path)
-    return imports["PeftModel"].from_pretrained(base, model.artifact.path, is_trainable=trainable)
+    path = model.artifact.path
+    checkable = hasattr(base, "named_modules") and any(
+        (path / name).is_file() for name in ("adapter_model.safetensors", "adapter_model.bin")
+    )
+    source = _adapter_matching_base(base, path) if checkable else path
+    loaded = imports["PeftModel"].from_pretrained(base, source, is_trainable=trainable)
+    if checkable and hasattr(loaded, "state_dict"):
+        _require_complete_adapter(loaded, source)
+    return loaded
+
+
+def _adapter_weights_file(path: Path) -> Path:
+    for name in ("adapter_model.safetensors", "adapter_model.bin"):
+        if (path / name).is_file():
+            return path / name
+    raise FileNotFoundError(f"no adapter weights in {path}")
+
+
+def _read_adapter(path: Path) -> dict[str, Any]:
+    weights = _adapter_weights_file(path)
+    if weights.suffix == ".safetensors":
+        from safetensors.torch import load_file
+
+        return load_file(str(weights))
+    import torch
+
+    return torch.load(str(weights), map_location="cpu", weights_only=True)
+
+
+def _adapter_matching_base(base: Any, path: Path) -> Path:
+    """The adapter directory to load: the original, or a copy with keys translated to the base's naming."""
+
+    names = {name for name, _ in base.named_modules()}
+    has_segment = any(_LANGUAGE_MODEL_SEGMENT.strip(".") in name.split(".") for name in names)
+    tensors = _read_adapter(path)
+    keys = list(tensors)
+    adapter_has_segment = any(_LANGUAGE_MODEL_SEGMENT in key for key in keys)
+    if adapter_has_segment == has_segment or not keys:
+        return path
+    if adapter_has_segment:
+        renamed = {key.replace(_LANGUAGE_MODEL_SEGMENT, ".", 1): value for key, value in tensors.items()}
+    else:
+        renamed = {
+            key.replace(".model.layers.", ".model.language_model.layers.", 1): value for key, value in tensors.items()
+        }
+    import shutil
+    import tempfile
+
+    from safetensors.torch import save_file
+
+    target = Path(tempfile.mkdtemp(prefix="posttrain-adapter-"))
+    for item in path.iterdir():
+        if item.is_file() and not item.name.startswith("adapter_model."):
+            shutil.copy2(item, target / item.name)
+    save_file({key: value.contiguous() for key, value in renamed.items()}, str(target / "adapter_model.safetensors"))
+    return target
+
+
+def _require_complete_adapter(model: Any, path: Path) -> None:
+    """Every weight in the adapter file must equal a loaded LoRA parameter of the model."""
+
+    import torch
+
+    expected = _read_adapter(path)
+    state = {name.replace(".default.", "."): value for name, value in model.state_dict().items()}
+    missing = [key for key in expected if key not in state]
+    if missing:
+        raise ValueError(
+            f"{len(missing)} of {len(expected)} adapter weights match no module of the loaded base "
+            f"(first: {missing[0]}); the adapter was trained on a differently named model"
+        )
+    differing = [
+        key
+        for key, value in expected.items()
+        if not torch.allclose(
+            state[key].detach().to("cpu", torch.float32), value.to("cpu", torch.float32), rtol=1e-2, atol=1e-4
+        )
+    ]
+    if differing:
+        raise ValueError(f"{len(differing)} adapter weights did not load (first: {differing[0]})")
 
 
 def emit_parameter_counts(context: RunContext, model: Any, update: ParameterUpdatePlan) -> None:

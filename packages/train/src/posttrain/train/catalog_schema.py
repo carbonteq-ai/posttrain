@@ -28,8 +28,11 @@ from .profiles import (
     DPOSettings,
     DynamicGroupSampling,
     GDPOSettings,
+    GroupLengthBonus,
     GRPOSettings,
     OnPolicyDistillationSettings,
+    OutcomeReward,
+    RewardComponentBound,
     SAMPOSettings,
     SelfDistillationSettings,
     SFTSettings,
@@ -264,6 +267,33 @@ class AdaptiveCurriculumSchema(TrainCatalogSchema):
     exploration: float | None = Field(default=None, gt=0, le=1, allow_inf_nan=False)
 
 
+class RewardComponentBoundSchema(TrainCatalogSchema):
+    component: str
+    minimum: float | None = Field(default=None, allow_inf_nan=False)
+    maximum: float | None = Field(default=None, allow_inf_nan=False)
+
+
+class OutcomeRewardSchema(TrainCatalogSchema):
+    weights: dict[str, float] = Field(
+        description="Reward-projection component name to weight; the GRPO reward is the weighted sum."
+    )
+    gates: dict[str, tuple[RewardComponentBoundSchema, ...]] = Field(
+        default_factory=dict,
+        description=(
+            "Weighted component name to bounds that must all hold for the term to count, for example "
+            "partial_credit only when harm_count <= 0."
+        ),
+    )
+
+
+class GroupLengthBonusSchema(TrainCatalogSchema):
+    amount: float = Field(gt=0, allow_inf_nan=False)
+    length_component: str
+    eligible: tuple[RewardComponentBoundSchema, ...]
+    margin: float = Field(default=0.0, ge=0, lt=1)
+    min_eligible: int = Field(default=2, ge=2)
+
+
 class GRPOSettingsSchema(TrainCatalogSchema):
     selection_type: Literal["grpo-settings"]
     id: str
@@ -299,6 +329,14 @@ class GRPOSettingsSchema(TrainCatalogSchema):
             "KL reference when beta > 0: 'base' is the foundation model, 'start' the checkpoint the run started "
             "from. They differ only when a run continues a trained adapter; a fresh LoRA adapter starts at zero."
         ),
+    )
+    outcome_reward: OutcomeRewardSchema | None = None
+    length_bonus: GroupLengthBonusSchema | None = None
+    min_group_spread: float = Field(
+        default=0.0,
+        ge=0,
+        allow_inf_nan=False,
+        description="Prompt groups whose shaped rewards span less than this get advantage 0.",
     )
 
 
@@ -379,6 +417,29 @@ class SAMPOSettingsSchema(TrainCatalogSchema):
             "from. They differ only when a run continues a trained adapter; a fresh LoRA adapter starts at zero."
         ),
     )
+    outcome_reward: OutcomeRewardSchema | None = None
+    length_bonus: GroupLengthBonusSchema | None = None
+    policy_ratio: Literal["sequence", "token"] = Field(
+        default="sequence",
+        description="'sequence' is SAMPO's GSPO ratio; 'token' keeps the hierarchical advantages (GiGPO).",
+    )
+    refill_groups: bool = Field(
+        default=True,
+        description="Refill prompt groups without episode-reward spread (VORTEX); false trains every generated group.",
+    )
+    turn_anchor: Literal["observation", "progress"] = Field(
+        default="observation",
+        description="'observation' is GiGPO's anchor; 'progress' groups turns by goals reached and harm so far (KnowGPO).",
+    )
+    turn_advantage: Literal["return", "potential", "td"] = Field(
+        default="return",
+        description="'return' is GiGPO's turn advantage; 'potential' adds PGPO's potential-difference term.",
+    )
+    potential_gamma: float = Field(default=1.0, gt=0, le=1, allow_inf_nan=False)
+    potential_alpha: float = Field(default=2.0, ge=0, allow_inf_nan=False)
+    potential_beta: float = Field(default=1.0, ge=0, allow_inf_nan=False)
+    potential_prior_strength: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    harm_turn_credit: Literal["net", "non_positive"] = "net"
 
 
 class StructuredRLSettingsSchema(TrainCatalogSchema):
@@ -531,6 +592,7 @@ def decode_training_selection(
         adaptive_curriculum = values.pop("adaptive_curriculum")
         if adaptive_curriculum is not None:
             values["adaptive_curriculum"] = AdaptiveCurriculum(**adaptive_curriculum)
+        values.update(_decode_episode_reward(payload.outcome_reward, payload.length_bonus))
         return GRPOSettings(
             payload.id,
             TrainingLoop(**payload.loop.model_dump()),
@@ -560,6 +622,7 @@ def decode_training_selection(
         adaptive_curriculum = values.pop("adaptive_curriculum")
         if adaptive_curriculum is not None:
             values["adaptive_curriculum"] = AdaptiveCurriculum(**adaptive_curriculum)
+        values.update(_decode_episode_reward(payload.outcome_reward, payload.length_bonus))
         return SAMPOSettings(
             payload.id,
             TrainingLoop(**payload.loop.model_dump()),
@@ -590,6 +653,37 @@ def decode_training_selection(
         runtime=TrainingRuntime(**payload.runtime.model_dump()),
         backend_options=payload.backend_options,
     )
+
+
+def _decode_episode_reward(
+    outcome: OutcomeRewardSchema | None, bonus: GroupLengthBonusSchema | None
+) -> dict[str, OutcomeReward | GroupLengthBonus | None]:
+    """The shared GRPO/SAMPO episode-reward fields, decoded from their catalog form."""
+
+    return {
+        "outcome_reward": (
+            None
+            if outcome is None
+            else OutcomeReward(
+                tuple(outcome.weights.items()),
+                gates=tuple(
+                    (name, tuple(RewardComponentBound(**bound.model_dump()) for bound in bounds))
+                    for name, bounds in outcome.gates.items()
+                ),
+            )
+        ),
+        "length_bonus": (
+            None
+            if bonus is None
+            else GroupLengthBonus(
+                amount=bonus.amount,
+                length_component=bonus.length_component,
+                eligible=tuple(RewardComponentBound(**bound.model_dump()) for bound in bonus.eligible),
+                margin=bonus.margin,
+                min_eligible=bonus.min_eligible,
+            )
+        ),
+    }
 
 
 def decode_quantization_selection(

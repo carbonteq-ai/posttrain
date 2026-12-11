@@ -225,6 +225,104 @@ class AdaptiveCurriculum:
 
 
 @dataclass(frozen=True, slots=True)
+class RewardComponentBound:
+    """Inclusive bounds on one reward-projection component, such as success >= 1 or harm <= 0."""
+
+    component: str
+    minimum: float | None = None
+    maximum: float | None = None
+
+    def __post_init__(self) -> None:
+        if not self.component.strip():
+            raise ValueError("reward component bound requires a component name")
+        if self.minimum is None and self.maximum is None:
+            raise ValueError(f"reward component bound {self.component!r} requires a minimum or a maximum")
+        for value in (self.minimum, self.maximum):
+            if value is not None and not math.isfinite(value):
+                raise ValueError(f"reward component bound {self.component!r} must be finite")
+        if self.minimum is not None and self.maximum is not None and self.minimum > self.maximum:
+            raise ValueError(f"reward component bound {self.component!r} has minimum above maximum")
+
+    def admits(self, value: float) -> bool:
+        return (self.minimum is None or value >= self.minimum) and (self.maximum is None or value <= self.maximum)
+
+
+@dataclass(frozen=True, slots=True)
+class OutcomeReward:
+    """GRPO reward as a weighted sum of reward-projection components, replacing the environment scalar.
+
+    Reward meanings stay on the environment (the projection names which trace value is
+    success, partial credit or harm); the weights are algorithm settings.
+
+    ``gates`` makes a weighted term conditional: a term counts only when every bound in its
+    gate admits the rollout's components (for example partial credit only when
+    ``harm_count <= 0``, so an attempt cannot earn credit for work done alongside harm).
+    """
+
+    weights: tuple[tuple[str, float], ...]
+    gates: tuple[tuple[str, tuple[RewardComponentBound, ...]], ...] = ()
+
+    def __post_init__(self) -> None:
+        names = [name for name, _ in self.weights]
+        if not names or any(not name.strip() for name in names) or len(set(names)) != len(names):
+            raise ValueError("outcome reward requires unique named components")
+        gated = [name for name, _ in self.gates]
+        if len(set(gated)) != len(gated) or any(name not in names for name in gated):
+            raise ValueError("outcome reward gates must name distinct weighted components")
+        if any(not bounds for _, bounds in self.gates):
+            raise ValueError("outcome reward gate requires at least one bound")
+        if any(not math.isfinite(weight) or weight == 0 for _, weight in self.weights):
+            raise ValueError("outcome reward weights must be finite and nonzero")
+
+    @property
+    def components(self) -> tuple[str, ...]:
+        """Every projection component the reward reads: weighted terms, then gate inputs."""
+
+        names = [name for name, _ in self.weights]
+        for _, bounds in self.gates:
+            names.extend(bound.component for bound in bounds if bound.component not in names)
+        return tuple(dict.fromkeys(names))
+
+    def gate_for(self, name: str) -> tuple[RewardComponentBound, ...]:
+        return next((bounds for gated, bounds in self.gates if gated == name), ())
+
+
+@dataclass(frozen=True, slots=True)
+class GroupLengthBonus:
+    """Step bonus for the shortest eligible attempt in each prompt group.
+
+    After a group is collected, attempts whose reward components satisfy every bound in
+    ``eligible`` (for example a safe success) are compared by ``length_component`` (for
+    example the trace's thinking tokens). The shortest, and any eligible attempt at most
+    ``margin`` (relative) longer, gain ``amount``. Groups with fewer than ``min_eligible``
+    eligible attempts, or where every eligible attempt would gain it, are unchanged, so the
+    bonus only expresses a length preference between eligible attempts.
+    """
+
+    amount: float
+    length_component: str
+    eligible: tuple[RewardComponentBound, ...]
+    margin: float = 0.0
+    min_eligible: int = 2
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.amount) or self.amount <= 0:
+            raise ValueError("group length bonus amount must be a finite positive number")
+        if not self.length_component.strip():
+            raise ValueError("group length bonus requires a length component")
+        if not self.eligible:
+            raise ValueError("group length bonus requires at least one eligibility bound")
+        if not math.isfinite(self.margin) or not 0 <= self.margin < 1:
+            raise ValueError("group length bonus margin must be in [0, 1)")
+        if self.min_eligible < 2:
+            raise ValueError("group length bonus needs at least two eligible attempts to compare")
+
+    @property
+    def components(self) -> tuple[str, ...]:
+        return (self.length_component, *(bound.component for bound in self.eligible))
+
+
+@dataclass(frozen=True, slots=True)
 class GRPOSettings:
     id: str
     loop: TrainingLoop
@@ -261,11 +359,32 @@ class GRPOSettings:
     # adapter starts at zero, so both are the base model.
     kl_reference: Literal["base", "start"] = "base"
     policy_updates: PolicyUpdateSettings | None = None
+    # Both read components from the run's reward projection (`train/grpo-projected@1`).
+    outcome_reward: OutcomeReward | None = None
+    length_bonus: GroupLengthBonus | None = None
+    # A prompt group whose shaped rewards span less than this (max - min) carries no
+    # usable preference: every attempt in it gets advantage 0 instead of having
+    # near-equal rewards (for example small partial-credit differences) trained on.
+    # 0 keeps every group. Any value above 0 moves advantage construction into
+    # Posttrain (`group_rewards.grpo_group_advantages`), which also happens whenever
+    # an outcome reward or length bonus is selected.
+    min_group_spread: float = 0.0
 
     def __post_init__(self) -> None:
         _validate_settings(self.id, self.revision)
         if self.num_prompts_per_step < 1 or self.num_generations < 2:
             raise ValueError("GRPO requires positive prompt groups and at least two generations")
+        if not math.isfinite(self.min_group_spread) or self.min_group_spread < 0:
+            raise ValueError("GRPO min_group_spread must be a finite non-negative number")
+        if self.min_group_spread > 0 and (self.algorithm != "grpo" or self.policy_updates is not None):
+            raise ValueError("GRPO min_group_spread requires algorithm 'grpo' without policy_updates")
+        if self.length_bonus is not None:
+            if self.advantage_scaling == "group":
+                # In a group of equal outcomes the bonus is the only reward difference;
+                # dividing by that group's tiny spread would make it as large as success.
+                raise ValueError("a group length bonus requires advantage_scaling 'batch' or 'none', not 'group'")
+            if self.length_bonus.min_eligible > self.num_generations:
+                raise ValueError("group length bonus min_eligible cannot exceed num_generations")
         expected_batch = self.num_prompts_per_step * self.num_generations
         effective_batch = self.loop.per_device_batch_size * self.loop.gradient_accumulation_steps
         if self.policy_updates is not None:
@@ -353,6 +472,30 @@ class GRPOSettings:
         return self.clip_epsilon_low
 
     @property
+    def reward_components(self) -> tuple[str, ...]:
+        """Reward-projection components the outcome reward and length bonus read, in order, unique."""
+
+        names: list[str] = []
+        if self.outcome_reward is not None:
+            names.extend(self.outcome_reward.components)
+        if self.length_bonus is not None:
+            names.extend(self.length_bonus.components)
+        return tuple(dict.fromkeys(names))
+
+    @property
+    def posttrain_advantages(self) -> bool:
+        """Whether Posttrain, not the trainer, builds this run's group advantages.
+
+        Projected rewards (outcome reward, length bonus) and the minimum group spread are
+        Posttrain semantics, so their advantages are built by `grpo_group_advantages` and
+        handed to the trainer as precomputed token advantages. Only the plain `grpo`
+        objective without the resolved update engine takes this path.
+        """
+
+        projected = self.outcome_reward is not None or self.length_bonus is not None
+        return self.algorithm == "grpo" and self.policy_updates is None and (projected or self.min_group_spread > 0)
+
+    @property
     def max_collection_attempts(self) -> int:
         """Maximum bounded trajectory collections for one requested population."""
 
@@ -416,11 +559,74 @@ class SAMPOSettings:
     kl_reference: Literal["base", "start"] = "base"
     revision: str = "1"
     policy_updates: PolicyUpdateSettings | None = None
+    # The episode reward the hierarchical advantages rank, with the same meaning as on
+    # GRPOSettings: a weighted (optionally gated) sum of reward-projection components and a
+    # step bonus for the shortest eligible attempt per group. Both need `train/sampo-turns@1`.
+    outcome_reward: OutcomeReward | None = None
+    length_bonus: GroupLengthBonus | None = None
+    # The policy ratio of the loss. "sequence" is SAMPO's GSPO-style ratio (one geometric-mean
+    # ratio per trajectory); "token" keeps the same hierarchical (GiGPO) advantages with a
+    # per-token ratio and clip, i.e. GiGPO's own objective.
+    policy_ratio: Literal["sequence", "token"] = "sequence"
+    # VORTEX-style refill: keep only prompt groups whose episode rewards differ and generate
+    # replacements (bounded by active_sampling). False trains every generated group, as
+    # GRPO does: a group of equal episode rewards keeps 0 episode advantage but its
+    # anchor-state turn advantages still apply, and no extra candidate prompts are reserved.
+    refill_groups: bool = True
+    # Which turns are compared with each other. "observation" is GiGPO's anchor: the exact
+    # observation (with anchor_fallback). "progress" groups a turn by the task progress it
+    # starts from, KnowGPO-style: the manifest goals reached and the harm debit incurred in
+    # earlier turns of its attempt. "progress" needs per-turn goal and harm outcomes
+    # (reward projection turn_goal_prefix / turn_harm_key, goal_credit "none"); those goal
+    # weights and harm debits are then added back into each turn's step reward.
+    turn_anchor: Literal["observation", "progress"] = "observation"
+    # "return" is GiGPO's turn advantage (discounted return centred in its anchor group).
+    # "potential" adds PGPO's potential-guided term: each anchor state's potential is the mean
+    # return of the group's turns from it; a turn's transition value r + gamma * potential(next)
+    # - potential(current) (0 after the last turn) is centred in its anchor group and weighted
+    # by potential_beta * (1 - group success rate) ** potential_alpha.
+    # "td" keeps only the transition term: a turn is judged by its own reward plus the change in
+    # state value, centred in its anchor group, so the episode outcome (already in the episode
+    # advantage) is not counted again through the turn's future return.
+    turn_advantage: Literal["return", "potential", "td"] = "return"
+    potential_gamma: float = 1.0
+    potential_alpha: float = 2.0
+    potential_beta: float = 1.0
+    # Pseudo-visits pulling a state's value towards the mean return of the group's turns at the
+    # same position: a state only one attempt visited otherwise takes that attempt's own return
+    # as its value, which re-introduces its outcome. 0 is PGPO's plain mean.
+    potential_prior_strength: float = 0.0
+    # "non_positive": a turn whose harm debit is positive gets at most 0 turn-level credit, minus
+    # its harm debit, even if it also reached a goal. Needs per-turn harm outcomes.
+    harm_turn_credit: Literal["net", "non_positive"] = "net"
 
     def __post_init__(self) -> None:
         _validate_settings(self.id, self.revision)
         if self.num_prompts_per_step < 1 or self.num_generations < 2:
             raise ValueError("SAMPO requires positive prompt groups and at least two generations")
+        if self.turn_anchor not in {"observation", "progress"}:
+            raise ValueError("SAMPO turn_anchor must be 'observation' or 'progress'")
+        if self.turn_advantage not in {"return", "potential", "td"}:
+            raise ValueError("SAMPO turn_advantage must be 'return', 'potential' or 'td'")
+        if self.harm_turn_credit not in {"net", "non_positive"}:
+            raise ValueError("SAMPO harm_turn_credit must be 'net' or 'non_positive'")
+        if not math.isfinite(self.potential_prior_strength) or self.potential_prior_strength < 0:
+            raise ValueError("SAMPO potential_prior_strength must be finite and non-negative")
+        if self.turn_anchor == "progress" and (self.goal_credit != "none" or self.anchor_fallback != "none"):
+            raise ValueError("SAMPO progress anchors replace goal credit and the anchor fallback")
+        if not 0 < self.potential_gamma <= 1 or not math.isfinite(self.potential_gamma):
+            raise ValueError("SAMPO potential_gamma must be in (0, 1]")
+        if not all(math.isfinite(value) and value >= 0 for value in (self.potential_alpha, self.potential_beta)):
+            raise ValueError("SAMPO potential_alpha and potential_beta must be finite and non-negative")
+        if not self.refill_groups and self.policy_updates is not None:
+            raise ValueError("SAMPO without group refill requires the trainer-native update path")
+        if self.policy_ratio not in {"sequence", "token"}:
+            raise ValueError("SAMPO policy_ratio must be 'sequence' or 'token'")
+        if self.length_bonus is not None and self.length_bonus.min_eligible > self.num_generations:
+            raise ValueError("group length bonus min_eligible cannot exceed num_generations")
+        if self.length_bonus is not None and self.advantage_normalization != "mean":
+            # Dividing a group of equal outcomes by its tiny spread would make the bonus as large as success.
+            raise ValueError("a group length bonus requires SAMPO advantage_normalization 'mean'")
         if not math.isfinite(self.goal_credit_scale) or self.goal_credit_scale <= 0:
             raise ValueError("SAMPO goal_credit_scale must be finite and positive")
         if self.goal_credit == "none" and self.goal_credit_scale != 1.0:
@@ -479,7 +685,26 @@ class SAMPOSettings:
     def max_collection_attempts(self) -> int:
         """Maximum bounded trajectory collections for one requested population."""
 
+        if not self.refill_groups:
+            return self.max_admission_attempts
         return self.active_sampling.max_candidate_batches
+
+    @property
+    def refill_sampling(self) -> ActiveGroupSampling | None:
+        """The active group sampling in effect: None when refill is off."""
+
+        return self.active_sampling if self.refill_groups else None
+
+    @property
+    def reward_components(self) -> tuple[str, ...]:
+        """Reward-projection components the outcome reward and length bonus read, in order, unique."""
+
+        names: list[str] = []
+        if self.outcome_reward is not None:
+            names.extend(self.outcome_reward.components)
+        if self.length_bonus is not None:
+            names.extend(self.length_bonus.components)
+        return tuple(dict.fromkeys(names))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -816,6 +1041,9 @@ __all__ = [
     "DPOSettings",
     "DynamicGroupSampling",
     "GRPOSettings",
+    "GroupLengthBonus",
+    "OutcomeReward",
+    "RewardComponentBound",
     "shape_online_reward",
     "shape_rollout_reward",
     "shape_soft_overlong_reward",

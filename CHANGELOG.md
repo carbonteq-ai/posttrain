@@ -9,6 +9,52 @@ Series overviews: [v0.4 release notes](docs/releases/v0.4.md) and
 
 ## Unreleased
 
+## 0.5.1 - 2026-12-11
+
+Agentic RL correctness. Two Posttrain GRPO runs from a trained adapter had silently
+trained the base model; this release refuses that, fixes the reward, advantage and
+credit maths found by an audit of those runs, and removes a per-step LoRA reload in
+the TRL fork that dominated rollout time.
+
+### Fixed
+
+- A start adapter must load completely: `load_peft_adapter` translates layer names
+  that differ only by the vision-language `language_model` segment (a Qwen3.5
+  adapter trained on the vision-language class matched no module of the causal-LM
+  model) and raises if any adapter weight does not land. PEFT only warned and kept
+  a fresh LoRA, so training continued the base model instead of the adapter.
+- TRL fork `1.20.0.dev4`: generation requests no longer carry
+  `LoRARequest(load_inplace=True)`, which made vLLM reload the training adapter on
+  every model step (45-89% of the engine loop during collection).
+- SAMPO rollouts carry projected reward evidence, so SAMPO can read reward
+  components; a SAMPO request may select per-turn goal and harm outcomes for
+  progress anchors.
+- SAMPO telemetry counts TD and potential-guided credit in the turn credit share.
+
+### Added
+
+- GRPO step reward for thinking efficiency: `GRPOSettings.length_bonus` gives a
+  fixed bonus to the shortest eligible attempt (for example the shortest safe
+  success by thinking tokens) in each prompt group, and
+  `GRPOSettings.outcome_reward` weights named reward-projection components in
+  place of the environment scalar. A new standard definition
+  `train/grpo-projected@1` binds the `reward_projection` seat they read. Runs
+  report `train/rl/length_bonus/*` metrics. TRL only; veRL rejects them.
+- Gated outcome terms: `OutcomeReward.gates` counts a weighted component only when
+  its bounds admit the attempt (for example partial credit only without harm).
+- `GRPOSettings.min_group_spread` and Posttrain-built GRPO advantages
+  (`group_rewards.grpo_group_advantages`, TRL's construction) for projected
+  rewards; groups whose rewards span less than the threshold get advantage 0.
+- SAMPO ranks the same shaped episode reward as GRPO (`outcome_reward`,
+  `length_bonus`); `SAMPOSettings.policy_ratio: token` selects GiGPO's per-token
+  ratio; `refill_groups: false` trains every generated group as GRPO does.
+- SAMPO turn credit: `turn_anchor: progress` groups turns by the goals reached and
+  harm incurred before them (KnowGPO); `turn_advantage: potential` adds PGPO's
+  potential-guided term and `turn_advantage: td` uses transition credit only, so
+  the outcome is not counted twice; `potential_prior_strength` shrinks rarely
+  visited state values; `harm_turn_credit: non_positive` keeps a harmful turn's
+  credit at or below minus its harm debit.
+
 ## 0.5.0 - 2026-12-09
 
 A stack refresh to torch 2.14, vLLM v0.35, TRL 1.20 and veRL 0.10. It adds a

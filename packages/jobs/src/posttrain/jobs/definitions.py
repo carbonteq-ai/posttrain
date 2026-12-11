@@ -241,17 +241,24 @@ def grpo_definition(
     operation: Callable[[RunContext, GRPORequest], object] = grpo,
     *,
     tasks: Mapping[int, Any] | None = None,
-    definition_id: str = "train/trl-grpo@1",
+    definition_id: str | None = None,
     judge_inference_seats: Mapping[str, tuple[str, int]] | None = None,
     judge_service_bindings: Mapping[str, str] | None = None,
     external_service_resolver: ExternalServiceResolver | None = None,
+    projected_rewards: bool = False,
 ) -> JobDefinition:
+    """GRPO-family training; ``projected_rewards`` adds the `reward_projection` seat.
+
+    The projection names the trace values (success, harm, thinking tokens) that
+    `GRPOSettings.outcome_reward` and `GRPOSettings.length_bonus` weight.
+    """
     judge_seats = _judge_seats(judge_inference_seats)
     judge_services = _judge_service_bindings(judge_seats, judge_service_bindings)
 
     def run(context: RunContext, seats: ResolvedSeats) -> object:
         environment = _seat(seats, "environment", EnvironmentBinding)
         settings = _seat(seats, "settings", GRPOSettings)
+        projection = _seat(seats, "reward_projection", RewardProjection) if projected_rewards else None
         service_requests = _judge_requests(
             context,
             seats,
@@ -278,6 +285,7 @@ def grpo_definition(
                     trace_path=context.workspace / "training" / "grpo" / "verifiers-traces.jsonl",
                     run_id=context.run_id,
                     tasks=tasks,
+                    reward_projection=projection,
                 )
                 return operation(
                     context,
@@ -289,7 +297,7 @@ def grpo_definition(
                 )
 
     return JobDefinition(
-        definition_id,
+        definition_id or ("train/grpo-projected@1" if projected_rewards else "train/trl-grpo@1"),
         "train.grpo",
         {
             "model": ModelVariant,
@@ -297,6 +305,7 @@ def grpo_definition(
             "settings": GRPOSettings,
             "training": TrainingBinding,
             "rollout_inference": InferenceBinding,
+            **({"reward_projection": RewardProjection} if projected_rewards else {}),
             **{seat: JudgeInferenceBinding for seat, _ in judge_seats.values()},
         },
         run,
@@ -933,6 +942,7 @@ def standard_definitions() -> dict[str, JobDefinition]:
             definition_id="train/grpo-family-judged@1",
             judge_inference_seats={"quality": ("judge_inference", 8123)},
         ),
+        grpo_definition(projected_rewards=True),
         sampo_definition(),
         sampo_definition(turn_rewards=True),
         structured_rl_definition("gdpo"),
@@ -1124,7 +1134,11 @@ def _validate_task_supply(
 ) -> None:
     """Check the environment can fill the candidate reservation and carries the curriculum field."""
 
-    refill = settings.active_sampling or getattr(settings, "dynamic_sampling", None)
+    refill = (
+        settings.refill_sampling
+        if isinstance(settings, SAMPOSettings)
+        else settings.active_sampling or getattr(settings, "dynamic_sampling", None)
+    )
     num_tasks = getattr(environment, "num_tasks", None)
     reserved = settings.num_prompts_per_step * (refill.max_candidate_batches if refill is not None else 1)
     backend = str(getattr(training, "backend", ""))

@@ -114,6 +114,7 @@ def test_standard_definition_registry_covers_every_technique() -> None:
         "train/trl-dpo@1",
         "train/trl-grpo@1",
         "train/grpo-family-judged@1",
+        "train/grpo-projected@1",
         "train/trl-sampo@1",
         "train/sampo-turns@1",
         "train/gdpo@1",
@@ -139,6 +140,17 @@ def test_standard_definition_registry_covers_every_technique() -> None:
     assert self_distill.kind == "train.self_distill"
     assert set(self_distill.seats) == {"model", "environment", "settings", "training", "rollout_inference"}
     assert "judge_inference" in definitions["train/grpo-family-judged@1"].seats
+    projected = definitions["train/grpo-projected@1"]
+    assert projected.kind == "train.grpo"
+    assert set(projected.seats) == {
+        "model",
+        "environment",
+        "settings",
+        "training",
+        "rollout_inference",
+        "reward_projection",
+    }
+    assert "reward_projection" not in definitions["train/trl-grpo@1"].seats
 
 
 def test_remote_evaluation_definition_does_not_construct_a_local_vllm_endpoint(tmp_path: Path) -> None:
