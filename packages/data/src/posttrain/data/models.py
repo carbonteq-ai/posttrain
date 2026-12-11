@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -30,6 +32,36 @@ def _freeze_records(records: tuple[Mapping[str, JsonValue], ...]) -> tuple[Mappi
     return tuple(_freeze_mapping(record) for record in records)
 
 
+_IMAGE_PART_TYPES = frozenset({"image_url", "image"})
+_IMAGE_DATA_URL = re.compile(r"^data:image/[a-z0-9.+-]+;base64,(?P<body>[A-Za-z0-9+/=\s]+)$", re.IGNORECASE)
+
+
+def message_image_parts(message: Mapping[str, JsonValue]) -> tuple[Mapping[str, JsonValue], ...]:
+    """Image content parts of one message, in order."""
+
+    content = message.get("content")
+    if not isinstance(content, list | tuple):
+        return ()
+    return tuple(part for part in content if isinstance(part, Mapping) and part.get("type") in _IMAGE_PART_TYPES)
+
+
+def _validate_image_part(part: Mapping[str, JsonValue], *, field_name: str) -> None:
+    """Accept only images carried inline, so the dataset digest covers them and jobs need no network."""
+
+    image_url = part.get("image_url")
+    url = image_url.get("url") if isinstance(image_url, Mapping) else None
+    match = _IMAGE_DATA_URL.match(url) if isinstance(url, str) else None
+    if part.get("type") != "image_url" or match is None:
+        raise ValueError(
+            f"{field_name} images must be OpenAI image_url parts with a base64 data:image/... URL; "
+            "remote URLs, paths and other image shapes are not supported"
+        )
+    try:
+        base64.b64decode(match.group("body"), validate=False)
+    except (binascii.Error, ValueError) as error:
+        raise ValueError(f"{field_name} image data URL is not valid base64") from error
+
+
 def _freeze_messages(messages: tuple[MessageRecord, ...], *, field_name: str) -> tuple[MessageRecord, ...]:
     if not messages:
         raise ValueError(f"{field_name} messages cannot be empty")
@@ -40,6 +72,8 @@ def _freeze_messages(messages: tuple[MessageRecord, ...], *, field_name: str) ->
             raise ValueError(f"{field_name} messages require a non-empty role")
         if message.get("content") is None and message.get("tool_calls") is None:
             raise ValueError(f"{field_name} messages require content or tool calls")
+        for part in message_image_parts(message):
+            _validate_image_part(part, field_name=field_name)
         frozen.append(_freeze_mapping(message))
     return tuple(frozen)
 
@@ -92,6 +126,10 @@ class SupervisedExample:
     def tool_records(self) -> list[dict[str, JsonValue]]:
         return [dict(tool) for tool in self.tools]
 
+    @property
+    def image_count(self) -> int:
+        return sum(len(message_image_parts(message)) for message in self.messages)
+
 
 @dataclass(frozen=True, slots=True)
 class SupervisedDataset:
@@ -123,6 +161,12 @@ class SupervisedDataset:
 
     def load(self) -> SupervisedDataset:
         return self
+
+    @property
+    def modalities(self) -> tuple[str, ...]:
+        """Input modalities the examples use: ``("text",)`` or ``("text", "image")``."""
+
+        return ("text", "image") if any(example.image_count for example in self.examples) else ("text",)
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,6 +290,7 @@ class RolloutDataset:
 
 
 __all__ = [
+    "message_image_parts",
     "DatasetDescriptor",
     "MessageRecord",
     "PreferenceDataSource",

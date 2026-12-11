@@ -59,6 +59,7 @@ from .models import (
     SupervisedDataSource,
     SupervisedExample,
     ToolRecord,
+    message_image_parts,
 )
 from .partitioning import (
     PartitionedSupervisedDataset,
@@ -114,6 +115,7 @@ __all__ = [
     "decode_dataset_selection",
     "load_materialized_dataset",
     "materialize_dataset",
+    "message_image_parts",
     "project_dataset_input_paths",
     "resolve_dataset_source",
     "validate_materialized_dataset",
