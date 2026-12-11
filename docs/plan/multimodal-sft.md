@@ -56,6 +56,12 @@ audio are out of scope. They are listed under "Follow-up work" in `Outcomes & Re
   `_sft_arguments` with gradient checkpointing on, and check the language-model-only LoRA rule on Gemma 4 12B's
   `Gemma4UnifiedForConditionalGeneration` layout; the qualification scores answers per example and compares
   true-image with blank-image accuracy.
+- [x] (2026-12-11) Gaps from the FCH replication review: images are stored as content-addressed dataset assets
+  (data model, materialization, typed builders with `file://` workspace images, packager, lock, runtime
+  verification); `drop_rows_over_max_length` backend option; configurable builder timeout. Tests: data 52, execution
+  175, execution-pack 56, runtime 51, multimodal train 26 (CPU, both families).
+- [ ] FCH replication package (claims-benchmark): built dataset from `carbonteq/fch-cms1500-cms1450-sft-priv`,
+  Posttrain built-in `train.sft` with FCH's `qwen3.5-0.8b-vision-sft` settings, for the RTX PRO 6000 when free.
 - [ ] Republish the supervised job-kind image so `posttrain-release check` passes again (release step, not run).
 - [x] (2026-12-11 09:40Z) Milestone 6: GPU qualification `multimodal-sft-qualification-r2` on `pop-os.lan` (RTX 3070
   Ti, 8 GB) passed all six acceptance checks (see Artifacts and Notes). r1 trained correctly but its script looked for
@@ -123,6 +129,24 @@ audio are out of scope. They are listed under "Follow-up work" in `Outcomes & Re
 
 
 ## Decision Log
+
+- Decision: store images as content-addressed dataset assets; inline data URLs are an input shape only.
+  Rationale: FCH's training split is 3,519 claims and 3.4 GB of page images; as data URLs `data.jsonl` would be about
+  4.6 GB, too large to package or to pass through a builder's JSON result. Materialization now writes each image once
+  to `assets/<sha256>` and rewrites the part to `posttrain-asset:sha256:<sha256>`; the reference carries the digest, so
+  `data.jsonl`'s digest still covers every image. Typed builders write image files into their workspace and refer to
+  them with `file://` URLs. The packager copies and verifies the assets, `DatasetPackageLock` records their list
+  digest (optional fields, so text packages are unchanged), and the runtime admits exactly the locked files and hashes
+  every asset. This follows the asset-bundle design of carbonteq-ai/posttrain#85 with content addressing instead of
+  per-dataset paths. It supersedes the earlier decision to keep images inline.
+  Date/Author: 2026-12-11, plan author.
+
+- Decision: add `drop_rows_over_max_length` as an SFT backend option, under the name FCH's own job uses.
+  Rationale: FCH drops claims whose pages do not fit `max_length` (5+ page claims at native resolution). Without the
+  option image examples that do not fit are refused; with it every over-long example, text or image, is left out,
+  counted in `train/data/dropped_examples` and listed in an `sft_examples_dropped` event, and a population with
+  nothing left fails.
+  Date/Author: 2026-12-11, plan author.
 
 - Decision: pass the pinned processor to the renderer from Posttrain, not through a renderers-fork change.
   Rationale: every multimodal renderer class in the pinned fork (Qwen3.5, Qwen3-VL, Gemma 4, Inkling, Kimi K2.5,
