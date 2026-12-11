@@ -23,7 +23,9 @@ from .api import (
 )
 from .assets import (
     ASSET_DIRECTORY,
+    ASSET_ROOT_METADATA,
     AssetRecord,
+    AssetWriter,
     asset_list_digest,
     dataset_asset_root,
     file_sha256,
@@ -80,7 +82,9 @@ from .sources import PreferencePairSource, ScoredContinuation
 
 __all__ = [
     "ASSET_DIRECTORY",
+    "ASSET_ROOT_METADATA",
     "AssetRecord",
+    "AssetWriter",
     "DatasetDescriptor",
     "DatasetLoadPlan",
     "DatasetSelection",

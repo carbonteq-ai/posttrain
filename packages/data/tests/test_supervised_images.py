@@ -189,3 +189,20 @@ def test_a_cached_dataset_with_a_missing_asset_is_refused(tmp_path: Path) -> Non
 
     with pytest.raises(ContractError, match="asset is missing or changed"):
         materialize_dataset(plan, state_dir=tmp_path / "state", project_root=tmp_path)
+
+
+def test_a_dataset_built_in_a_job_names_its_own_asset_directory(tmp_path: Path) -> None:
+    from posttrain.data import ASSET_ROOT_METADATA, AssetWriter
+
+    writer = AssetWriter(tmp_path / "job-assets")
+    url = writer.add(base64.b64decode(PNG))
+    data = SupervisedDataset(
+        "in-job",
+        "a" * 40,
+        (example([{"type": "image_url", "image_url": {"url": url}}, {"type": "text", "text": "Describe it."}]),),
+        metadata={ASSET_ROOT_METADATA: str(tmp_path / "job-assets")},
+    )
+
+    assert writer.add(base64.b64decode(PNG)) == url  # stored once
+    assert dataset_asset_root(data.metadata) == tmp_path / "job-assets"
+    assert (tmp_path / "job-assets" / url.rsplit(":", 1)[1]).read_bytes() == base64.b64decode(PNG)

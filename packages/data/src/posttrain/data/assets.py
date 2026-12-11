@@ -138,6 +138,11 @@ class AssetWriter:
             raise ContractError(
                 "dataset images must be base64 data:image URLs, or file:// URLs inside a typed builder's workspace"
             )
+        return {**part, "image_url": {**dict(part["image_url"]), "url": self.add(data)}}
+
+    def add(self, data: bytes) -> str:
+        """Store one image's bytes and return its asset reference."""
+
         if not data:
             raise ContractError("dataset image is empty")
         digest = hashlib.sha256(data).hexdigest()
@@ -149,7 +154,7 @@ class AssetWriter:
                 temporary.write_bytes(data)
                 os.replace(temporary, target)
             self.records[digest] = AssetRecord(digest, len(data))
-        return {**part, "image_url": {**dict(part["image_url"]), "url": asset_url(digest)}}
+        return asset_url(digest)
 
     def _workspace_file(self, url: str) -> Path:
         if self.builder_workspace is None:
@@ -196,15 +201,26 @@ def resolve_asset_url(url: str, asset_root: Path | None) -> str:
     return (asset_root / digest).resolve().as_uri()
 
 
-def dataset_asset_root(metadata: Mapping[str, Any]) -> Path | None:
-    """The asset directory of a dataset loaded from a materialization or job package."""
+ASSET_ROOT_METADATA = "asset_root"
 
+
+def dataset_asset_root(metadata: Mapping[str, Any]) -> Path | None:
+    """The asset directory of a dataset: its ``asset_root`` metadata, or the one beside its materialized data.
+
+    A dataset assembled inside a job (for example from private rows that must not be packed into a job image)
+    stores its images with an ``AssetWriter`` and names that directory in ``asset_root``.
+    """
+
+    explicit = metadata.get(ASSET_ROOT_METADATA)
+    if isinstance(explicit, str) and explicit:
+        return Path(explicit)
     path = metadata.get("materialized_path")
     return Path(path).parent / ASSET_DIRECTORY if isinstance(path, str) and path else None
 
 
 __all__ = [
     "ASSET_DIRECTORY",
+    "ASSET_ROOT_METADATA",
     "AssetRecord",
     "AssetWriter",
     "asset_digest",
