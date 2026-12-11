@@ -72,9 +72,10 @@ def test_causal_lm_auto_class_keeps_each_family_on_its_trained_class() -> None:
     from transformers.models.auto.modeling_auto import MODEL_FOR_CAUSAL_LM_MAPPING_NAMES
 
     # Training loads every family through AutoModelForCausalLM: Gemma 4 must stay on its multimodal
-    # class and Qwen3.5 on its text-only class.
+    # class, Qwen3.5 on its text-only class and LFM2.5 on its causal LM.
     assert MODEL_FOR_CAUSAL_LM_MAPPING_NAMES["gemma4"] == "Gemma4ForConditionalGeneration"
     assert MODEL_FOR_CAUSAL_LM_MAPPING_NAMES["qwen3_5"] == "Qwen3_5ForCausalLM"
+    assert MODEL_FOR_CAUSAL_LM_MAPPING_NAMES["lfm2"] == "Lfm2ForCausalLM"
 
 
 def test_trainable_model_loader_honors_requested_dtype() -> None:
