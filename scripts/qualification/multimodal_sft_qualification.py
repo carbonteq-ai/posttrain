@@ -5,8 +5,10 @@ the image, then checks what the plan's Milestone 6 requires:
 
 1. training loss falls and ``train/data/images`` counts every training image;
 2. the adapter has no vision-tower tensors and reloads strictly through ``load_peft_adapter``;
-3. on held-out examples the trained adapter scores the answer much better with the true image than with a blank one;
-4. vLLM serves the base model with the adapter (with and without ``language_model_only``) and answers an image prompt.
+3. on held-out examples the trained adapter's summed answer log-probability is at least 1 nat higher with the true
+   image than with a blank one (a model that reads the image perfectly gains about ln 5 + ln 3 = 2.7 nats);
+4. vLLM serves the base model with the adapter and names colour and shape for most held-out images, clearly more often
+   than for blank images, and also loads the adapter with ``language_model_only``.
 
 Usage (inside the online-RL TRL job-kind image, which carries torch, TRL, the renderers fork, torchvision and vLLM):
 
@@ -31,22 +33,29 @@ COLOURS = ("red", "green", "blue", "yellow", "purple")
 SHAPES = ("square", "circle", "triangle")
 QUESTION = "What colour and shape is drawn in this image? Answer in one short sentence."
 SIZE = 96
+RENDERINGS = 4  # distinct images per colour-and-shape pair: position, size and background vary
 
 
-def image(colour: str, shape: str, *, blank: bool = False) -> Any:
+def image(colour: str, shape: str, variant: int, *, blank: bool = False) -> Any:
+    import random
+
     from PIL import Image, ImageDraw
 
-    canvas = Image.new("RGB", (SIZE, SIZE), "white")
+    rng = random.Random(f"{colour}-{shape}-{variant}")
+    shade = rng.randint(225, 255)
+    canvas = Image.new("RGB", (SIZE, SIZE), (shade, shade, shade))
     if blank:
         return canvas
+    side = rng.randint(36, 64)
+    left, top = rng.randint(4, SIZE - side - 4), rng.randint(4, SIZE - side - 4)
+    box = (left, top, left + side, top + side)
     draw = ImageDraw.Draw(canvas)
-    box = (16, 16, SIZE - 16, SIZE - 16)
     if shape == "square":
         draw.rectangle(box, fill=colour)
     elif shape == "circle":
         draw.ellipse(box, fill=colour)
     else:
-        draw.polygon([(SIZE // 2, 12), (SIZE - 12, SIZE - 12), (12, SIZE - 12)], fill=colour)
+        draw.polygon([(left + side // 2, top), (left + side, top + side), (left, top + side)], fill=colour)
     return canvas
 
 
@@ -60,7 +69,7 @@ def answer(colour: str, shape: str) -> str:
     return f"A {colour} {shape}."
 
 
-def example(index: int, colour: str, shape: str, *, blank: bool = False) -> Any:
+def example(index: int, colour: str, shape: str, variant: int, *, blank: bool = False) -> Any:
     from posttrain.data import SupervisedExample
 
     return SupervisedExample(
@@ -69,7 +78,7 @@ def example(index: int, colour: str, shape: str, *, blank: bool = False) -> Any:
             {
                 "role": "user",
                 "content": [
-                    {"type": "image_url", "image_url": {"url": data_url(image(colour, shape, blank=blank))}},
+                    {"type": "image_url", "image_url": {"url": data_url(image(colour, shape, variant, blank=blank))}},
                     {"type": "text", "text": QUESTION},
                 ],
             },
@@ -79,10 +88,13 @@ def example(index: int, colour: str, shape: str, *, blank: bool = False) -> Any:
     )
 
 
-def splits() -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+def splits() -> tuple[list[tuple[str, str, int]], list[tuple[str, str, int]]]:
+    """(colour, shape, rendering) triples; held-out pairs never appear in training, in any rendering."""
+
     pairs = [(colour, shape) for colour in COLOURS for shape in SHAPES]
     held_out = pairs[::5]  # one pair in five, so every colour and shape still appears in training
-    return [pair for pair in pairs if pair not in held_out], held_out
+    expand = lambda chosen: [(colour, shape, variant) for colour, shape in chosen for variant in range(RENDERINGS)]  # noqa: E731
+    return expand([pair for pair in pairs if pair not in held_out]), expand(held_out)
 
 
 @dataclass
@@ -123,9 +135,8 @@ def train(evidence: Path) -> dict[str, Any]:
     )
     from posttrain.train.backends.trl.sft import run_sft
 
-    training_pairs, _ = splits()
-    # Two passes over every training pair, so each colour-shape combination is seen with two image renderings.
-    examples = [example(index, *pair) for index, pair in enumerate(training_pairs * 2)]
+    training, _ = splits()
+    examples = [example(index, *item) for index, item in enumerate(training)]
     data = SupervisedDataset("qualification/colour-shapes", "1" * 40, tuple(examples))
     loop = TrainingLoop(max_steps=40, max_length=384, per_device_batch_size=4, learning_rate=5e-4, checkpoint_steps=0)
     target = ExecutionTarget("targets/local-cuda-8gb", "1", "cuda", placement={"world_size": 1})
@@ -188,9 +199,15 @@ def score(adapter: Path) -> dict[str, Any]:
     model = load_peft_adapter(base, variant, {"PeftModel": __import__("peft").PeftModel}, trainable=False).eval()
     _, held_out = splits()
 
-    def mean_logp(blank: bool, use_adapter: bool) -> float:
+    def answer_logp(blank: bool, use_adapter: bool) -> float:
+        """Mean over held-out examples of the summed log-probability of the supervised answer tokens.
+
+        A sum per example, not a mean per token: the answer's scaffold tokens score the same with or without the
+        image, so only the colour and shape tokens move it.
+        """
+
         data = SupervisedDataset(
-            "held-out", "2" * 40, tuple(example(index, *pair, blank=blank) for index, pair in enumerate(held_out))
+            "held-out", "2" * 40, tuple(example(index, *item, blank=blank) for index, item in enumerate(held_out))
         )
         samples = render_supervised(tokenizer, QWEN_35_08B, data, QWEN35_RENDERER, max_length=384, processor=processor)
         rendered = {str(index): sample for index, sample in enumerate(samples)}
@@ -212,15 +229,15 @@ def score(adapter: Path) -> dict[str, Any]:
         targets = labels[:, 1:]
         mask = targets != -100
         chosen = logps.gather(-1, targets.clamp(min=0).unsqueeze(-1)).squeeze(-1)
-        return float((chosen * mask).sum() / mask.sum())
+        return float((chosen * mask).sum(dim=1).mean())
 
     return {
         "adapter_tensors": len(names),
         "vision_tensors": sum(".visual." in name for name in names),
-        "held_out_pairs": len(held_out),
-        "trained_true_images": mean_logp(blank=False, use_adapter=True),
-        "trained_blank_images": mean_logp(blank=True, use_adapter=True),
-        "base_true_images": mean_logp(blank=False, use_adapter=False),
+        "held_out_examples": len(held_out),
+        "trained_true_images": answer_logp(blank=False, use_adapter=True),
+        "trained_blank_images": answer_logp(blank=True, use_adapter=True),
+        "base_true_images": answer_logp(blank=False, use_adapter=False),
     }
 
 
@@ -244,37 +261,53 @@ def serve(adapter: str, language_model_only: bool, queue: Any) -> None:
             language_model_only=language_model_only,
             limit_mm_per_prompt=None if language_model_only else {"image": 1},
         )
-        prompts = [
-            [
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "image_url", "image_url": {"url": data_url(image(colour, shape))}},
-                        {"type": "text", "text": QUESTION},
-                    ],
-                }
+
+        def ask(blank: bool) -> list[str]:
+            prompts = [
+                [
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "image_url",
+                                "image_url": {"url": data_url(image(colour, shape, variant, blank=blank))},
+                            },
+                            {"type": "text", "text": QUESTION},
+                        ],
+                    }
+                ]
+                for colour, shape, variant in held_out
             ]
-            for colour, shape in held_out
-        ]
-        if language_model_only:
-            # Without the vision tower vLLM can only take text; check the adapter loads and generates.
-            prompts = [[{"role": "user", "content": QUESTION}]]
-        outputs = llm.chat(
-            prompts,
-            SamplingParams(temperature=0.0, max_tokens=24),
-            lora_request=LoRARequest("qualification", 1, adapter),
-            chat_template_kwargs={"enable_thinking": False},
-        )
-        texts = [output.outputs[0].text.strip() for output in outputs]
-        correct = (
-            None
-            if language_model_only
-            else sum(
-                colour in text.lower() and shape in text.lower()
-                for text, (colour, shape) in zip(texts, held_out, strict=True)
+            if language_model_only:
+                # Without the vision tower vLLM takes text only; check the adapter loads and generates.
+                prompts = [[{"role": "user", "content": QUESTION}]]
+            outputs = llm.chat(
+                prompts,
+                SamplingParams(temperature=0.0, max_tokens=24),
+                lora_request=LoRARequest("qualification", 1, adapter),
+                chat_template_kwargs={"enable_thinking": False},
             )
+            return [output.outputs[0].text.strip() for output in outputs]
+
+        def correct(texts: list[str]) -> int:
+            return sum(
+                colour in text.lower() and shape in text.lower()
+                for text, (colour, shape, _) in zip(texts, held_out, strict=True)
+            )
+
+        if language_model_only:
+            queue.put({"language_model_only": True, "texts": ask(blank=False)})
+            return
+        true_texts, blank_texts = ask(blank=False), ask(blank=True)
+        queue.put(
+            {
+                "language_model_only": False,
+                "texts": true_texts,
+                "correct": correct(true_texts),
+                "blank_texts": blank_texts,
+                "correct_blank": correct(blank_texts),
+            }
         )
-        queue.put({"language_model_only": language_model_only, "texts": texts, "correct": correct})
     except Exception as error:  # noqa: BLE001 - reported as evidence
         queue.put({"language_model_only": language_model_only, "error": f"{type(error).__name__}: {error}"[:1500]})
 
@@ -314,7 +347,8 @@ def main() -> None:
         "no_vision_tensors": scores["vision_tensors"] == 0,
         "images_used": scores["trained_true_images"] - scores["trained_blank_images"] >= 1.0,
         "serves_with_images": not results["serving"][0].get("error")
-        and (results["serving"][0].get("correct") or 0) >= math.ceil(scores["held_out_pairs"] / 2),
+        and (results["serving"][0].get("correct") or 0) >= math.ceil(scores["held_out_examples"] / 2)
+        and (results["serving"][0].get("correct") or 0) > (results["serving"][0].get("correct_blank") or 0),
         "serves_language_model_only": not results["serving"][1].get("error"),
     }
     (evidence / "results.json").write_text(json.dumps(results, indent=1))
