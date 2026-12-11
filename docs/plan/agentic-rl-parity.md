@@ -61,6 +61,14 @@ advantages, SAMPO's `outcome_reward` / `length_bonus`, `SAMPOSettings.policy_rat
   0.80 -> 0.00), do-nothing turns in successful attempts 0.48 -> 0.05, harmful turns negative 92%
   (mean turn-level -0.52), goal turns positive 77%, goal-vs-other gap inside failed attempts +0.29
   (td, beta 2, prior 2). Train + jobs: 1351 passed.
+- [x] (2026-12-11 09:00) ROOT CAUSE of both Posttrain regressions: the start adapter never loaded. Posttrain
+  builds Qwen3.5 as AutoModelForCausalLM (layers `model.layers.*`); the CRSD-SFT-120 v2 checkpoint-10 adapter
+  was trained on the vision-language class (`model.language_model.layers.*`). PEFT only warned ("Found
+  missing adapter keys", in the job log of run 50d9453c) and left a fresh LoRA, so the 10 Dec and 11 Dec GRPO
+  runs, and every 10-task run, trained the BASE model. Evidence: trained adapters' A matrices differ from
+  checkpoint 10's by a relative 1.41 (independent random), B norms 0.33-0.47 growing from 0 against
+  checkpoint 10's 1.70. Fix: `load_peft_adapter` translates the language_model segment and refuses any
+  adapter weight that does not load (`packages/train/tests/test_trl_adapter_loading.py`).
 - [ ] Full validation ladder on the branch; then the experiments in the project plan.
 
 ## Surprises & Discoveries
