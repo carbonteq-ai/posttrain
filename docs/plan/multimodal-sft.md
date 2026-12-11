@@ -57,8 +57,9 @@ audio are out of scope. They are listed under "Follow-up work" in `Outcomes & Re
   `Gemma4UnifiedForConditionalGeneration` layout; the qualification scores answers per example and compares
   true-image with blank-image accuracy.
 - [ ] Republish the supervised job-kind image so `posttrain-release check` passes again (release step, not run).
-- [ ] Milestone 6: GPU qualification on Qwen3.5-0.8B on `pop-os.lan` (8 GB) with
-  `scripts/qualification/multimodal_sft_qualification.py` and `scripts/qualification/multimodal-sft.dstack.yml`.
+- [x] (2026-12-11 09:40Z) Milestone 6: GPU qualification `multimodal-sft-qualification-r2` on `pop-os.lan` (RTX 3070
+  Ti, 8 GB) passed all six acceptance checks (see Artifacts and Notes). r1 trained correctly but its script looked for
+  the adapter in the wrong folder; r2 is the same run with that fixed.
 
 
 ## Surprises & Discoveries
@@ -454,6 +455,25 @@ writes only to its own run workspace and can be repeated with a new run id.
 
 
 ## Artifacts and Notes
+
+Milestone 6, run `multimodal-sft-qualification-r2`, 2026-12-11, `pop-os.lan` (RTX 3070 Ti 8 GB), image
+`posttrain-kind-online-rl-trl-py312@sha256:58ff0d4b...` with this branch's `common`, `data`, `environment` and
+`train` sources. Qwen3.5-0.8B, LoRA rank 8 on the language model, 48 training images (12 colour-and-shape pairs x 4
+renderings), 40 steps of batch 4 in 68 s. Held out: 3 pairs never seen in training, 4 renderings each.
+
+    training loss                 first five steps 0.512 mean -> last five 6.9e-06
+    train/data/images             48 of 48 examples
+    adapter                       372 tensors, 0 vision-tower tensors, reloads with load_peft_adapter
+    held-out answer log-prob      trained, true image -0.00007 nats per example
+                                  trained, blank image -10.92
+                                  base model, true image -10.72
+    vLLM 0.35, image prompts      12 of 12 held-out answers correct ("A red square.", "A green triangle.", ...)
+    vLLM 0.35, blank images       0 of 12 ("A grey.", "A white square.")
+    vLLM 0.35, language_model_only  adapter loads and generates
+
+The held-out pairs (red square, green triangle, yellow circle) never appeared together in training, so naming both
+colour and shape from the image is the only way to score; with a blank image the trained adapter scores no better
+than the base model.
 
 Evidence from the audit that motivated this plan, 2026-12-11, `main` at `42ba1d90`:
 

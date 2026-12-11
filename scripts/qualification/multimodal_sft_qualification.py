@@ -167,9 +167,7 @@ def train(evidence: Path) -> dict[str, Any]:
     if not losses:
         losses = [entry["loss"] for entry in capture.metrics_seen if "loss" in entry]
     images = next((entry["train/data/images"] for entry in capture.metrics_seen if "train/data/images" in entry), 0)
-    adapter = next(
-        path.parent for path in (workspace / "output").rglob("adapter_config.json") if "checkpoint" not in str(path)
-    )
+    adapter = workspace / "adapter"  # run_sft exports beside its output directory
     (evidence / "metrics.json").write_text(json.dumps(capture.metrics_seen, default=str, indent=1))
     return {"adapter": str(adapter), "losses": losses, "train_images": images, "train_examples": len(examples)}
 

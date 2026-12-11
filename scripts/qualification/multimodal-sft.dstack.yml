@@ -3,7 +3,7 @@
 # carries torch, the TRL and renderers forks, torchvision and vLLM. The supervised job-kind image gains torchvision
 # in this change but is not republished yet, so the qualification does not depend on it.
 type: task
-name: multimodal-sft-qualification-r1
+name: multimodal-sft-qualification-r2
 
 image: registry.carbonteq.com/carbonteq/posttrain-kind-online-rl-trl-py312@sha256:58ff0d4bffe761700d735202c4384dbdf238dc49f372a86164b8e59d5d6475ae
 shell: /bin/bash
@@ -11,8 +11,12 @@ commands:
   - export PYTHONPATH="$(ls -d /opt/posttrain/packages/*/src | paste -sd:)"
   - python /opt/posttrain/qualification/multimodal_sft_qualification.py /tmp/evidence
 
+# Only the packages the qualification imports, to stay under dstack's code-upload limit.
 files:
-  - ../../packages:/opt/posttrain/packages
+  - ../../packages/common/src:/opt/posttrain/packages/common/src
+  - ../../packages/data/src:/opt/posttrain/packages/data/src
+  - ../../packages/environment/src:/opt/posttrain/packages/environment/src
+  - ../../packages/train/src:/opt/posttrain/packages/train/src
   - ./multimodal_sft_qualification.py:/opt/posttrain/qualification/multimodal_sft_qualification.py
 
 instances:
