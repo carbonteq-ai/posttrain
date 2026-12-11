@@ -173,7 +173,7 @@ def create_renderer(
     active = create(tokenizer, config)
     if processor is None:
         return active
-    renderer_type = type(active)
+    renderer_type: Any = type(active)  # the concrete renderer class; the protocol type has no constructor
     if "processor" not in inspect.signature(renderer_type.__init__).parameters:
         raise ValueError(f"the {renderer_type.__name__} renderer for {model.family} cannot render images")
     return renderer_type(tokenizer, config, processor=processor)

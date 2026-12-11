@@ -13,7 +13,7 @@ import io
 import math
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from posttrain.common import ExecutionTarget, LocalArtifactRef, ModelVariant, RunContext
@@ -248,12 +248,13 @@ def test_collator_rebuilds_the_renderer_image_tensors_in_order(tiny: dict[str, A
     batch = collator(tiny, samples)([{MULTIMODAL_KEY: f"train:{index}"} for index in range(len(samples))])
 
     renderer = create_renderer(tiny["tokenizer"], tiny["model"], tiny["renderer"], processor=tiny["processor"])
-    expected = [
-        build_training_sample(
-            renderer, example.message_records(), role_to_mask=lambda _message: False
-        ).multi_modal_data.mm_items["image"][0]
-        for example in examples
-    ]
+    expected = []
+    for example in examples:
+        media = build_training_sample(
+            renderer, cast(list[Any], example.message_records()), role_to_mask=lambda _message: False
+        ).multi_modal_data
+        assert media is not None
+        expected.append(media.mm_items["image"][0])
     for name in expected[0]:
         assert torch.equal(batch[name], torch.cat([torch.as_tensor(item[name]) for item in expected])), name
     assert batch["input_ids"].shape == batch["labels"].shape == batch["mm_token_type_ids"].shape
