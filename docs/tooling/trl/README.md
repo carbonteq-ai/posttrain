@@ -1,10 +1,20 @@
 # TRL
 
-Selected for 0.5.0: `1.20.0.dev3`, published as
-[carbonteq-v1.20.0.dev3](https://github.com/carbonteq-ai/trl/releases/tag/carbonteq-v1.20.0.dev3) at commit
-`d0f6fa306af16626841c1e635e5c710ca1663a71` (branch `codex/carbonteq-v1.20-sdpo`), on `1.20.0.dev2` (`ef3e0375`).
-Retained wheel SHA-256 `9b9ad1178c6f7364084d02583c8fe02031601db72d84071e9eca0307c8e144b6`; sdist SHA-256
-`e4cc5052e3c479b6c0dd320d2eeb3fc9a1852d71218ba2f791db99444e5a2694`; served by `carbonteq/dev`. dev3 fixes the
+Selected: `1.20.0.dev4`, published as
+[carbonteq-v1.20.0.dev4](https://github.com/carbonteq-ai/trl/releases/tag/carbonteq-v1.20.0.dev4) at commit
+`ac42db9a8f8a5283f4b02c17c78dbd75c0cd1f60` (branch `codex/carbonteq-v1.20-sdpo`), on `1.20.0.dev3` (`d0f6fa30`).
+Retained wheel SHA-256 `c629b7bf4b4213afc5740ffb22adf7830eced8e817620c0dcac6cf088263dfb4`; sdist SHA-256
+`c1c4e1de05e4b69bd3690305d3a8483ce6e86f43fc2ea8c0813f6f6fc07d5b35`; served by `carbonteq/dev` (retained-asset
+publisher run 48710748790). dev4 serves the training LoRA without reloading it on every model step: generation
+requests carried `LoRARequest(load_inplace=True)`, and vLLM reloads a `load_inplace` adapter on every activation.
+A py-spy profile of the EngineCore during a Qwen3.5-4B GRPO collection (32 episodes in flight, RTX PRO 6000)
+spent 45-89% of its busy loop in `LoRAModel.from_local_checkpoint` / `from_lora_tensors` / `remove_adapter` /
+`set_lora`. The in-place reload now runs once per policy version. `packages/train/pyproject.toml`
+(`trl==1.20.0.dev4`, `[tool.posttrain.trl]`), `uv.lock`, `release/forks.toml`, the job-kind locks, the base catalog
+`trl-fork@current` digest and the CI wheel identity select it.
+
+Previous selection: `1.20.0.dev3` at `d0f6fa306af16626841c1e635e5c710ca1663a71`, retained wheel SHA-256
+`9b9ad1178c6f7364084d02583c8fe02031601db72d84071e9eca0307c8e144b6`. dev3 fixed the
 colocated actor/sampler parity probe: `score_completion_logprobs` still called `_generate_colocated_waves`, which the
 1.20 port folded into `_generate_colocated`, so every colocated GRPO step with the probe raised `AttributeError`.
 Its `vllm` extra pins vLLM `carbonteq-v0.35.0.post1`. dev2 added `trl.experimental.sdpo.MultiTurnSDPOTrainer`
@@ -14,9 +24,7 @@ Its `vllm` extra pins vLLM `carbonteq-v0.35.0.post1`. dev2 added `trl.experiment
 `GRPOTrainer._compute_loss`; the former `_vllm_importance_sampling_ratio` method is gone.
 `GRPOTrainer._generate_single_turn` takes a required `num_generations` and returns `(completion_ids, logprobs,
 sampling_mask)`; Posttrain's policy gateway asks for one completion per queued turn, and
-`packages/train/tests/test_trl_online_rl.py` checks the installed signature. `packages/train/pyproject.toml`
-(`trl==1.20.0.dev3`, `[tool.posttrain.trl]`), `uv.lock`, `release/forks.toml`, the job-kind locks, the base catalog
-`trl-fork@current` digest and the CI wheel identity select it.
+`packages/train/tests/test_trl_online_rl.py` checks the installed signature.
 
 0.5.0 qualification on the RTX 3070 Ti 8 GB (`gsm8k_lfm12b_trl_grpo_2_dflash_qualification_8gb`, run
 `56d53ded`, revision 2): two LFM2.5-1.2B-Thinking LoRA GRPO updates through the TRL path with DFlash rollouts.

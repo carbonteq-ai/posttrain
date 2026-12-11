@@ -351,7 +351,7 @@ def _target() -> ExecutionTarget:
     return ExecutionTarget("targets/local-cuda-8gb", "1", "nvidia-cuda", 8, {"world_size": 1})
 
 
-def _training(update: Any = None, backend: str = "trl@1.20.0.dev3", **runtime: Any) -> TrainingBinding:
+def _training(update: Any = None, backend: str = "trl@1.20.0.dev4", **runtime: Any) -> TrainingBinding:
     return TrainingBinding(
         "training/qwen3.5-offload-test@1",
         "1",

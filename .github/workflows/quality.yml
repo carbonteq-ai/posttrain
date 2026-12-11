@@ -23,14 +23,14 @@ env:
   CARBONTEQ_RENDERERS_WHEEL_URL: https://github.com/carbonteq-ai/renderers/releases/download/carbonteq-v0.1.12.post1.dev4/carbonteq_renderers-0.1.12.post1.dev4-py3-none-any.whl
   CARBONTEQ_RENDERERS_WHEEL_SHA256: cdaa56b105e30426527d203f08dda9ea5f1c6cbbb8c0b007b4c9a20b81e4a3e0
   CARBONTEQ_RENDERERS_WHEEL_PATH: /tmp/carbonteq_renderers-0.1.12.post1.dev4-py3-none-any.whl
-  CARBONTEQ_TRL_WHEEL_URL: https://github.com/carbonteq-ai/trl/releases/download/carbonteq-v1.20.0.dev3/trl-1.20.0.dev3-py3-none-any.whl
-  CARBONTEQ_TRL_WHEEL_SHA256: 9b9ad1178c6f7364084d02583c8fe02031601db72d84071e9eca0307c8e144b6
-  CARBONTEQ_TRL_WHEEL_PATH: /tmp/trl-1.20.0.dev3-py3-none-any.whl
+  CARBONTEQ_TRL_WHEEL_URL: https://github.com/carbonteq-ai/trl/releases/download/carbonteq-v1.20.0.dev4/trl-1.20.0.dev4-py3-none-any.whl
+  CARBONTEQ_TRL_WHEEL_SHA256: c629b7bf4b4213afc5740ffb22adf7830eced8e817620c0dcac6cf088263dfb4
+  CARBONTEQ_TRL_WHEEL_PATH: /tmp/trl-1.20.0.dev4-py3-none-any.whl
   # Wheel-only fork release; GitHub percent-encodes '+' in the asset URL.
   CARBONTEQ_CAUSAL_CONV1D_WHEEL_URL: https://github.com/carbonteq-ai/causal-conv1d/releases/download/carbonteq-v1.7.0%2Bcu130torch2.14/causal_conv1d-1.7.0%2Bcu130torch2.14-cp313-cp313-linux_x86_64.whl
   CARBONTEQ_CAUSAL_CONV1D_WHEEL_SHA256: d887d4a450147d3c46540006d28840d970631c924683df4222fb40c25e2d5beb
   CARBONTEQ_CAUSAL_CONV1D_WHEEL_PATH: /tmp/causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl
-  POSTTRAIN_CONSUMER_EXTRA_WHEELS: /tmp/carbonteq_trackio-0.31.5.post14.dev36-py3-none-any.whl:/tmp/trl-1.20.0.dev3-py3-none-any.whl:/tmp/carbonteq_renderers-0.1.12.post1.dev4-py3-none-any.whl:/tmp/causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl
+  POSTTRAIN_CONSUMER_EXTRA_WHEELS: /tmp/carbonteq_trackio-0.31.5.post14.dev36-py3-none-any.whl:/tmp/trl-1.20.0.dev4-py3-none-any.whl:/tmp/carbonteq_renderers-0.1.12.post1.dev4-py3-none-any.whl:/tmp/causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl
 
 jobs:
   quality:

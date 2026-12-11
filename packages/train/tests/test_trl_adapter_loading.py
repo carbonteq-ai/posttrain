@@ -8,6 +8,7 @@ PEFT only warned and left a fresh LoRA, so two GRPO runs silently trained the ba
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -49,12 +50,12 @@ def _save_adapter(path: Path, *, vision_language: bool) -> dict:
     return load_file(str(path / "adapter_model.safetensors"))
 
 
-def _variant(path: Path):
+def _variant(path: Path) -> Any:
     from types import SimpleNamespace
 
     from posttrain.common import LocalArtifactRef
 
-    return SimpleNamespace(artifact=LocalArtifactRef(path, "0" * 64))
+    return cast(Any, SimpleNamespace(artifact=LocalArtifactRef(path, "0" * 64)))
 
 
 def _imports():

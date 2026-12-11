@@ -1,5 +1,5 @@
 # Immutable maintained-fork sources used by GitHub-first framework releases.
-trl @ git+https://github.com/carbonteq-ai/trl.git@d0f6fa306af16626841c1e635e5c710ca1663a71
+trl @ git+https://github.com/carbonteq-ai/trl.git@ac42db9a8f8a5283f4b02c17c78dbd75c0cd1f60
 vllm @ git+https://github.com/carbonteq-ai/vllm.git@e7fc2e7b193c4d8d83f9d68e72ee735a28f7a862
 verifiers @ git+https://github.com/carbonteq-ai/verifiers.git@b735637e3b32ab4d6ca0c3b8a4f6729682ce4ce7
 alphabet-sort @ git+https://github.com/carbonteq-ai/verifiers.git@b735637e3b32ab4d6ca0c3b8a4f6729682ce4ce7#subdirectory=environments/alphabet_sort
