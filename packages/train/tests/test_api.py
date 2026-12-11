@@ -2509,3 +2509,47 @@ def test_distillation_arguments_pin_the_base_revision_of_a_teacher_adapter(tmp_p
     assert adapter["teacher_model_init_kwargs"] is None
     assert hub["teacher_model_revision"] == QWEN_35_2B.base.revision
     assert hub["teacher_model_init_kwargs"] == {"revision": QWEN_35_2B.base.revision, "dtype": "bfloat16"}
+
+
+def test_sampo_request_accepts_turn_outcomes_for_progress_anchors() -> None:
+    """Progress anchors (KnowGPO) read per-turn goal and harm outcomes without goal-relative credit."""
+
+    from posttrain.train.reward_projection import RewardComponentProjection, RewardProjection
+
+    projection = RewardProjection(
+        "progress",
+        "1",
+        (RewardComponentProjection("outcome", "scalar"),),
+        turns_info_key="turns",
+        turn_reward_key="turn_reward",
+        turn_reward_includes_terminal_outcome=True,
+        turn_goal_prefix="goal/",
+        turn_harm_key="harm",
+        scorer_digest="0" * 64,
+    )
+    bridge = TurnRLBridge()
+    bridge.reward_projection = projection  # type: ignore[attr-defined]
+
+    def settings(**changes):
+        return SAMPOSettings(
+            "qwen3.5/sampo-progress-test@1",
+            TrainingLoop(max_steps=1, max_length=640, per_device_batch_size=1, gradient_accumulation_steps=32),
+            num_prompts_per_step=4,
+            num_generations=8,
+            max_completion_length=384,
+            **changes,
+        )
+
+    def request(chosen):
+        return SAMPORequest(
+            QWEN_35_2B,
+            bridge,
+            chosen,
+            FakeEnvironment(),
+            replace(_training(update=LoRAUpdate()), runtime=TrainingRuntime(global_batch_size=32)),
+            _inference(QWEN_35_2B),
+        )
+
+    request(settings(turn_anchor="progress", turn_advantage="td"))
+    with pytest.raises(ValueError, match="selected together"):
+        request(settings())
