@@ -34,19 +34,44 @@ audio are out of scope. They are listed under "Follow-up work" in `Outcomes & Re
 - [x] (2026-12-11) Audited `main` at `42ba1d90` (release 0.5.1 plus #146) for every place an image is dropped, and
   checked the pinned Verifiers, renderers and TRL forks for image support. Findings are in `Context and Orientation`.
 - [x] (2026-12-11) Wrote this plan.
-- [ ] Milestone 1: prototype — a pinned processor renders an image conversation, and a tiny Qwen3.5 and Gemma 4 model
-  produce a finite loss from the rendered batch on CPU.
-- [ ] Milestone 2: image content in the supervised data contract, with validation and modality detection.
-- [ ] Milestone 3: the renderer receives a processor pinned to the model's revision (renderers fork change, then pin).
-- [ ] Milestone 4: the TRL SFT backend keeps image data, loads the multimodal class, keeps LoRA on the language model,
-  and refuses truncation through an image.
-- [ ] Milestone 5: job planning rejects image datasets for text-only models; images reach the remote job inside
-  `data.jsonl`.
-- [ ] Milestone 6: Lab qualification on Qwen3.5-0.8B on an 8 GB GPU, including the blank-image ablation and an
-  adapter served by vLLM with an image prompt.
+- [x] (2026-12-11) Milestone 1: prototype on CPU with tiny Qwen3.5 and Gemma 4 models built from the pinned configs,
+  tokenizers and processors. For both families the renderer's tokens equal the processor's own chat-template ids, the
+  renderer's pixel tensors equal a direct call of the pinned image processor, image placeholders are never in the
+  loss mask, and a forward pass on a collated batch gives a finite loss that changes when the image is swapped.
+- [x] (2026-12-11) Milestone 2: image parts in the supervised data contract (`message_image_parts`,
+  `SupervisedExample.image_count`, `SupervisedDataset.modalities`), inline data URLs enforced, round trip through
+  materialisation into `data.jsonl` tested.
+- [x] (2026-12-11) Milestone 3: pinned processor for the renderer, done in Posttrain without a renderers-fork change
+  (see Decision Log); `load_processor` loads it at the variant's revision.
+- [x] (2026-12-11) Milestone 4: TRL SFT backend trains on images: multimodal class when the dataset has images, LoRA
+  kept on the language model, image tokens never labels, refusal instead of truncation, per-batch pixel tensors in
+  `MultimodalSFTCollator`, `train/data/images` and `train/data/image_tokens` metrics. Two real TRL SFT steps on a
+  tiny Qwen3.5 with images pass on CPU, and the saved adapter reloads strictly.
+- [x] (2026-12-11) Milestone 5 (changed): `run_sft` refuses an image dataset for a model without image capability,
+  before anything loads; no planning-time check (see Decision Log). The supervised job-kind profile and lock gain
+  torchvision, which both processors need.
+- [ ] Republish the supervised job-kind image so `posttrain-release check` passes again (release step, not run).
+- [ ] Milestone 6: GPU qualification on Qwen3.5-0.8B on `pop-os.lan` (8 GB) with
+  `scripts/qualification/multimodal_sft_qualification.py` and `scripts/qualification/multimodal-sft.dstack.yml`.
 
 
 ## Surprises & Discoveries
+
+- Observation: both processors need torchvision, which the supervised job-kind image does not ship.
+  Evidence: `AutoProcessor.from_pretrained` for Qwen3.5-0.8B and Gemma 4 E2B at their pinned revisions raises
+  `ImportError` without torchvision (Qwen's video processor and Gemma's image processor import it).
+  `profiles/supervised.txt` had no torchvision; `online-rl-trl-py312` gets it through `vllm-common.txt`. Adding it and
+  running `posttrain-release lock-runtime-dependencies` changes `locks/supervised.lock.txt`, so `posttrain-release
+  check` fails until the supervised image is republished.
+
+- Observation: TRL's `SFTTrainer` refuses a plain `torch.utils.data.Dataset`.
+  Evidence: TRL fork 1.20.0.dev4, `trl/trainer/sft_trainer.py`: "`train_dataset` must be a `Dataset` or
+  `IterableDataset`". Rows stay a Hugging Face `Dataset` with a `multimodal_key` column that the collator resolves.
+
+- Observation: renderer image tensors are NumPy arrays; Gemma 4 returns `pixel_values` shaped (images, patches, dim)
+  and `image_position_ids`, Qwen3.5 returns (patches, dim) and `image_grid_thw`. Both concatenate along the first axis.
+  Evidence: Milestone 1 prototype, 64x48 PNG: Qwen3.5 `pixel_values` (280, 1536), 70 image tokens; Gemma 4
+  `pixel_values` (1, 2520, 768), 266 image tokens.
 
 - Observation: the renderers fork already renders images for training; Posttrain discards the result.
   Evidence: `renderers.build_training_sample` returns `RenderedTrainingSample(token_ids, loss_mask, multi_modal_data,
@@ -91,6 +116,36 @@ audio are out of scope. They are listed under "Follow-up work" in `Outcomes & Re
 
 
 ## Decision Log
+
+- Decision: pass the pinned processor to the renderer from Posttrain, not through a renderers-fork change.
+  Rationale: every multimodal renderer class in the pinned fork (Qwen3.5, Qwen3-VL, Gemma 4, Inkling, Kimi K2.5,
+  Nemotron 3) already accepts `processor=` in its constructor; only `renderers.create_renderer` lacks the argument.
+  `posttrain.train.rendering.create_renderer` builds the renderer as before and, when a processor is given, rebuilds
+  the same class with it, refusing a renderer whose constructor takes no processor. This keeps the change inside one
+  repository; adding `processor=` to the fork's `create_renderer` can follow without changing behaviour.
+  Date/Author: 2026-12-11, plan author.
+
+- Decision: the authoritative modality check lives in `run_sft`; no planning-time check in this change.
+  Rationale: the settings advisor's snapshot and the work runner's static checks see model and binding selections but
+  not dataset contents, and adding dataset modalities to them means a manifest schema change. `run_sft` checks before
+  loading the processor or the model, so an image dataset can never quietly train as text. A planning-time check is a
+  follow-up.
+  Date/Author: 2026-12-11, plan author.
+
+- Decision: validate image parts only; leave other content part types as they are.
+  Rationale: existing datasets may carry part types Posttrain does not know (reasoning or tool parts), and rejecting
+  them would break them. Image parts are the ones that must be inline for reproducibility.
+  Date/Author: 2026-12-11, plan author.
+
+- Decision: `train.dpo` refuses preference examples with images instead of silently training on text.
+  Rationale: `render_preferences` uses text-only rendering; refusing makes the gap visible until DPO support lands.
+  Date/Author: 2026-12-11, plan author.
+
+- Decision: qualify with a script that runs the branch's `run_sft` inside the published online-RL TRL job-kind image.
+  Rationale: Lab work packages run on published job images, and the supervised image is not yet republished with
+  torchvision. The online-RL TRL image carries the same trainer stack plus torchvision and vLLM, so the qualification
+  exercises the real code path and the serving check in one job.
+  Date/Author: 2026-12-11, plan author.
 
 - Decision: render images through Posttrain's existing renderer path and batch the renderer's image tensors in a
   Posttrain collator, rather than handing raw messages and images to TRL's `DataCollatorForVisionLanguageModeling`.
@@ -433,11 +488,13 @@ In `packages/train/src/posttrain/train/backends/trl/common.py`:
 
 In the new `packages/train/src/posttrain/train/backends/trl/multimodal.py`:
 
+    MULTIMODAL_KEY = "multimodal_key"   # trainer-row column naming the rendered example ("train:3", "validation:0")
+    def decode_image(part: Mapping[str, Any]) -> PIL.Image.Image: ...
+    def language_model_exclusion(base: Any) -> str: ...   # regex for LoraConfig.exclude_modules
     class MultimodalSFTCollator:
-        def __init__(self, rendered: Sequence[RenderedSFTExample], processor: Any, pad_token_id: int,
-                     family: str) -> None: ...   # holds token ids and image parts, never pixel tensors
-        def __call__(self, rows: list[Mapping[str, Any]]) -> dict[str, torch.Tensor]: ...   # rows carry example_index
-    def language_model_only_exclusion(base: Any) -> str: ...   # regex for LoraConfig.exclude_modules
+        def __init__(self, rendered: Mapping[str, RenderedSFTExample], image_processor: Any, pad_token_id: int,
+                     model_input_names: Iterable[str]) -> None: ...   # holds token ids and image parts, never pixels
+        def __call__(self, rows: list[Mapping[str, Any]]) -> dict[str, torch.Tensor]: ...
 
 Dependencies: carbonteq-renderers gains `create_renderer(..., processor=...)` in a new internal build; TRL stays at
 the fork's 1.20.0.dev4 (its `SFTTrainer` accepts a Hugging Face `Dataset` of trainer-ready rows with

@@ -9,11 +9,25 @@ Series overviews: [v0.4 release notes](docs/releases/v0.4.md) and
 
 ## Unreleased
 
+### Added
+
+- `train.sft` trains on image-and-text conversations for models that declare image input (Qwen3.5, Gemma 4).
+  Images are OpenAI `image_url` content parts with base64 `data:image/...` URLs inside the supervised messages, so
+  `data.jsonl` and its digest carry them. The renderer expands them with the model's processor at its pinned
+  revision; the trainer loads the multimodal model class, keeps LoRA on the language model, never supervises image
+  placeholder tokens, refuses image examples longer than `max_length`, and rebuilds pixel tensors per batch.
+  `train/data/images` and `train/data/image_tokens` report what was trained on.
+- `SupervisedExample.image_count`, `SupervisedDataset.modalities` and `posttrain.data.message_image_parts`.
+
 ### Changed
 
 - TRL training loads every model family through `AutoModelForCausalLM`.
   Transformers already resolves Gemma 4 to its multimodal class, so the Gemma 4
   special case is gone and each family loads the same class as before.
+- Supervised and preference messages refuse image parts that are not inline base64 data URLs.
+- `train.sft` refuses an image dataset for a model without image capability, and `train.dpo` refuses preference
+  examples with images, instead of silently training on the text.
+- The supervised job-kind image gains torchvision, which the Qwen3.5 and Gemma 4 processors need.
 
 ## 0.5.1 - 2026-12-11
 
