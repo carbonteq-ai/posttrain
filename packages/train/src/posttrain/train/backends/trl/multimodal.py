@@ -70,6 +70,7 @@ class MultimodalSFTCollator:
         attention_mask = torch.zeros(shape, dtype=torch.long)
         modality = torch.zeros(shape, dtype=torch.long)
         images: dict[str, list[Any]] = {}
+        expected_image_tokens = 0
         for index, example in enumerate(examples):
             length = len(example.input_ids)
             input_ids[index, :length] = torch.tensor(example.input_ids)
@@ -80,9 +81,17 @@ class MultimodalSFTCollator:
             # Image features are matched to placeholder tokens by order: keep example order, then part order.
             for part in example.image_parts:
                 processed = self.image_processor(images=[decode_image(part)], return_tensors="pt")
+                expected_image_tokens += self._image_tokens(processed)
                 for name, value in processed.items():
                     if name in self.model_input_names:
                         images.setdefault(name, []).append(torch.as_tensor(value))
+        placeholders = int((modality == 1).sum())
+        if expected_image_tokens and placeholders != expected_image_tokens:
+            # The model matches image features to placeholder tokens one for one; a mismatch means the batch's images
+            # were processed differently from how they were rendered.
+            raise ValueError(
+                f"batch has {placeholders} image placeholder tokens but its images produce {expected_image_tokens}"
+            )
         batch: dict[str, Any] = {
             "input_ids": input_ids,
             "labels": labels,
@@ -91,6 +100,16 @@ class MultimodalSFTCollator:
         }
         batch.update({name: torch.cat(values) for name, values in images.items()})
         return batch
+
+    def _image_tokens(self, processed: Mapping[str, Any]) -> int:
+        """Placeholder tokens one processed image occupies, when the processor reports it (0 when it does not)."""
+
+        if "num_soft_tokens_per_image" in processed:  # Gemma 4
+            return int(processed["num_soft_tokens_per_image"].sum())
+        merge = getattr(self.image_processor, "merge_size", None)
+        if "image_grid_thw" in processed and merge:  # Qwen3.5 and Qwen3-VL
+            return int(processed["image_grid_thw"].prod(dim=-1).sum()) // (merge * merge)
+        return 0
 
 
 __all__ = ["MULTIMODAL_KEY", "MultimodalSFTCollator", "decode_image", "language_model_exclusion"]

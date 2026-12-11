@@ -1,31 +1,39 @@
 """Image-and-text SFT: rendering keeps image inputs, the collator rebuilds them, LoRA stays on the language model.
 
-The real-model tests use the pinned Qwen3.5-0.8B tokenizer, processor and config from the local Hugging Face cache
-and a two-layer model built from that config, so they run on CPU in seconds. They skip when the cache is absent.
+The real-model tests use the pinned Qwen3.5-0.8B and Gemma 4 E2B tokenizers, processors and configs from the local
+Hugging Face cache and two-layer models built from those configs, so they run on CPU in seconds. They skip when the
+cache is absent.
 """
 
 from __future__ import annotations
 
 import base64
+import inspect
 import io
+import math
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
-from posttrain.common import ExecutionTarget, LocalArtifactRef, RunContext
-from posttrain.common.variants import LFM_25_12B_THINKING, QWEN_35_08B
+from posttrain.common import ExecutionTarget, LocalArtifactRef, ModelVariant, RunContext
+from posttrain.common.variants import GEMMA_4_12B_IT, GEMMA_4_E2B_IT, LFM_25_12B_THINKING, QWEN_35_08B
 from posttrain.data import SupervisedDataset, SupervisedExample
 from posttrain.train import (
+    GEMMA4_RENDERER,
     LFM25_RENDERER,
     QWEN35_RENDERER,
     LoRAUpdate,
+    QLoRAUpdate,
     SFTRequest,
     SFTSettings,
     TrainingBinding,
     TrainingLoop,
     TrainingParallelism,
 )
+from posttrain.train.profiles import TrainingRenderer
+
+TARGET = ExecutionTarget("targets/test", "1", "cpu", placement={"world_size": 1})
 
 
 def data_url(color: str, size: tuple[int, int] = (64, 48)) -> str:
@@ -56,17 +64,15 @@ def dataset(*examples: SupervisedExample) -> SupervisedDataset:
     return SupervisedDataset("images", "a" * 40, examples)
 
 
-def test_run_sft_refuses_images_for_a_text_only_model_before_loading_anything(tmp_path: Path) -> None:
-    from posttrain.train.backends.trl.sft import run_sft
+def request(
+    model: ModelVariant, renderer: TrainingRenderer, data: SupervisedDataset, update: Any, loop: TrainingLoop
+) -> SFTRequest:
+    training = TrainingBinding("training/test", "1", "trl@test", renderer, update, TARGET, TrainingParallelism())
+    return SFTRequest(model, data, SFTSettings("test/sft", loop), training)
 
-    pytest.importorskip("PIL")
-    target = ExecutionTarget("targets/test", "1", "cpu", placement={"world_size": 1})
-    training = TrainingBinding(
-        "training/test", "1", "trl@test", LFM25_RENDERER, LoRAUpdate(), target, TrainingParallelism()
-    )
-    data = dataset(image_example("example/red", "red"))
-    request = SFTRequest(LFM_25_12B_THINKING, data, SFTSettings("lfm/sft", TrainingLoop(max_steps=1)), training)
-    context = RunContext(
+
+def context(tmp_path: Path) -> RunContext:
+    return RunContext(
         project_id="projects/test",
         work_package_id="work-packages/test",
         run_id="runs/test",
@@ -76,23 +82,28 @@ def test_run_sft_refuses_images_for_a_text_only_model_before_loading_anything(tm
         observer=None,  # pyright: ignore[reportArgumentType] - never reached
     )
 
-    with pytest.raises(ValueError, match="contains images, but model 'lfm2.5-1.2b-thinking' accepts text only"):
-        run_sft(context, request, data, None, tmp_path)
+
+@pytest.mark.parametrize(
+    ("model", "renderer", "update", "message"),
+    [
+        (LFM_25_12B_THINKING, LFM25_RENDERER, LoRAUpdate(), "accepts text only"),
+        (QWEN_35_08B, QWEN35_RENDERER, QLoRAUpdate(), "LoRA updates only"),
+    ],
+)
+def test_run_sft_refuses_unsupported_image_training_before_loading_anything(
+    tmp_path: Path, model: ModelVariant, renderer: TrainingRenderer, update: Any, message: str
+) -> None:
+    from posttrain.train.backends.trl.sft import run_sft
+
+    pytest.importorskip("PIL")
+    data = dataset(image_example("example/red", "red"))
+    with pytest.raises(ValueError, match=message):
+        run_sft(
+            context(tmp_path), request(model, renderer, data, update, TrainingLoop(max_steps=1)), data, None, tmp_path
+        )
 
 
-@pytest.fixture(scope="module")
-def tiny_qwen(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
-    torch = pytest.importorskip("torch")
-    transformers = pytest.importorskip("transformers")
-    pytest.importorskip("renderers")
-    pytest.importorskip("torchvision")
-    pin = {"revision": QWEN_35_08B.base.revision, "local_files_only": True}
-    try:
-        tokenizer = transformers.AutoTokenizer.from_pretrained(QWEN_35_08B.base.repo_id, **pin)
-        processor = transformers.AutoProcessor.from_pretrained(QWEN_35_08B.base.repo_id, **pin)
-        config = transformers.AutoConfig.from_pretrained(QWEN_35_08B.base.repo_id, **pin)
-    except OSError:
-        pytest.skip("the pinned Qwen3.5-0.8B tokenizer, processor and config are not cached")
+def _shrink_qwen(transformers: Any, config: Any) -> Any:
     text, vision = config.text_config, config.vision_config
     text.num_hidden_layers, text.layer_types = 2, ["linear_attention", "full_attention"]
     text.hidden_size, text.intermediate_size, text.head_dim = 64, 128, 32
@@ -101,24 +112,85 @@ def tiny_qwen(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     text.linear_key_head_dim = text.linear_value_head_dim = 16
     vision.depth, vision.hidden_size, vision.num_heads = 1, 32, 2
     vision.intermediate_size, vision.out_hidden_size = 64, 64
+    return transformers.Qwen3_5ForConditionalGeneration(config)
+
+
+def _shrink_gemma(transformers: Any, config: Any) -> Any:
+    real = config.to_dict()
+    text, vision = real["text_config"], real["vision_config"]
+    tokens = {key: value for key, value in real.items() if key.endswith("token_id") and isinstance(value, int)}
+    for special in ("pad_token_id", "bos_token_id"):
+        tokens.pop(special, None)
+    tiny = transformers.Gemma4Config(
+        text_config={
+            "vocab_size": text["vocab_size"],
+            "hidden_size": 64,
+            "intermediate_size": 96,
+            "num_hidden_layers": 2,
+            "num_attention_heads": 2,
+            "num_key_value_heads": 1,
+            "head_dim": 16,
+            "layer_types": ["sliding_attention", "full_attention"],
+            "sliding_window": 64,
+            "vocab_size_per_layer_input": text.get("vocab_size_per_layer_input", text["vocab_size"]),
+            "hidden_size_per_layer_input": 8,
+            "num_kv_shared_layers": 0,
+        },
+        vision_config={
+            "hidden_size": 32,
+            "intermediate_size": 64,
+            "num_hidden_layers": 1,
+            "num_attention_heads": 2,
+            "num_key_value_heads": 2,
+            "head_dim": 16,
+            "patch_size": vision["patch_size"],
+            "pooling_kernel_size": vision.get("pooling_kernel_size", 3),
+            "position_embedding_size": vision.get("position_embedding_size", 10240),
+        },
+        audio_config=None,
+        **tokens,
+    )
+    return transformers.Gemma4ForConditionalGeneration(tiny)
+
+
+FAMILIES = {
+    "qwen3.5": (QWEN_35_08B, QWEN35_RENDERER, _shrink_qwen),
+    "gemma4": (GEMMA_4_E2B_IT, GEMMA4_RENDERER, _shrink_gemma),
+}
+
+
+@pytest.fixture(scope="module", params=sorted(FAMILIES))
+def tiny(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    torch = pytest.importorskip("torch")
+    transformers = pytest.importorskip("transformers")
+    pytest.importorskip("renderers")
+    pytest.importorskip("torchvision")
+    model, renderer, shrink = FAMILIES[request.param]
+    pin = {"revision": model.base.revision, "local_files_only": True}
+    try:
+        tokenizer = transformers.AutoTokenizer.from_pretrained(model.base.repo_id, **pin)
+        processor = transformers.AutoProcessor.from_pretrained(model.base.repo_id, **pin)
+        config = transformers.AutoConfig.from_pretrained(model.base.repo_id, **pin)
+    except OSError:
+        pytest.skip(f"the pinned {model.base.repo_id} tokenizer, processor and config are not cached")
     torch.manual_seed(0)
-    path = tmp_path_factory.mktemp("tiny-qwen35")
-    transformers.Qwen3_5ForConditionalGeneration(config).save_pretrained(path)
-    return {"path": path, "tokenizer": tokenizer, "processor": processor}
+    path = tmp_path_factory.mktemp(f"tiny-{request.param}")
+    shrink(transformers, config).save_pretrained(path)
+    return {"model": model, "renderer": renderer, "path": path, "tokenizer": tokenizer, "processor": processor}
 
 
-def render(tiny_qwen: dict[str, Any], data: SupervisedDataset, *, max_length: int = 512, processor: Any = ...) -> Any:
+def render(tiny: dict[str, Any], data: SupervisedDataset, *, max_length: int = 512, processor: Any = ...) -> Any:
     from posttrain.train.rendering import render_supervised
 
-    chosen = tiny_qwen["processor"] if processor is ... else processor
+    chosen = tiny["processor"] if processor is ... else processor
     return render_supervised(
-        tiny_qwen["tokenizer"], QWEN_35_08B, data, QWEN35_RENDERER, max_length=max_length, processor=chosen
+        tiny["tokenizer"], tiny["model"], data, tiny["renderer"], max_length=max_length, processor=chosen
     )
 
 
-def test_image_tokens_are_inputs_never_labels(tiny_qwen: dict[str, Any]) -> None:
+def test_image_tokens_are_inputs_never_labels(tiny: dict[str, Any]) -> None:
     # The user message is trainable too, so only the image placeholders separate "masked" from "supervised".
-    (sample,) = render(tiny_qwen, dataset(image_example("example/red", "red", trainable=(0, 1))))
+    (sample,) = render(tiny, dataset(image_example("example/red", "red", trainable=(0, 1))))
 
     assert sample.mm_token_type_ids is not None and len(sample.mm_token_type_ids) == len(sample.input_ids)
     assert len(sample.image_parts) == 1
@@ -128,75 +200,82 @@ def test_image_tokens_are_inputs_never_labels(tiny_qwen: dict[str, Any]) -> None
     assert any(label != -100 for index, label in enumerate(sample.labels) if index not in image_positions)
 
 
-def test_image_examples_are_refused_rather_than_truncated(tiny_qwen: dict[str, Any]) -> None:
+def test_image_examples_are_refused_rather_than_truncated(tiny: dict[str, Any]) -> None:
     with pytest.raises(ValueError, match="image examples are never truncated"):
-        render(tiny_qwen, dataset(image_example("example/red", "red")), max_length=16)
+        render(tiny, dataset(image_example("example/red", "red")), max_length=16)
 
 
-def test_images_without_a_processor_are_refused(tiny_qwen: dict[str, Any]) -> None:
+def test_images_without_a_processor_are_refused(tiny: dict[str, Any]) -> None:
     with pytest.raises(ValueError, match="requires the model processor"):
-        render(tiny_qwen, dataset(image_example("example/red", "red")), processor=None)
+        render(tiny, dataset(image_example("example/red", "red")), processor=None)
 
 
-def test_text_examples_render_identically_with_a_processor(tiny_qwen: dict[str, Any]) -> None:
+def test_text_examples_render_identically_with_a_processor(tiny: dict[str, Any]) -> None:
     text = dataset(
         SupervisedExample(
             "example/text", ({"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello."}), (1,)
         )
     )
-    (plain,) = render(tiny_qwen, text, processor=None)
-    (with_processor,) = render(tiny_qwen, text)
+    (plain,) = render(tiny, text, processor=None)
+    (with_processor,) = render(tiny, text)
 
     assert with_processor == plain
     assert plain.mm_token_type_ids is None and plain.image_parts == ()
 
 
-def collate(tiny_qwen: dict[str, Any], samples: Any) -> dict[str, Any]:
-    import inspect
-
+def collator(tiny: dict[str, Any], samples: Any) -> Any:
     import transformers
-    from posttrain.train.backends.trl.multimodal import MULTIMODAL_KEY, MultimodalSFTCollator
+    from posttrain.train.backends.trl.multimodal import MultimodalSFTCollator
 
     rendered = {f"train:{index}": sample for index, sample in enumerate(samples)}
-    collator = MultimodalSFTCollator(
+    model_class = transformers.AutoModelForMultimodalLM.from_pretrained(tiny["path"]).__class__
+    return MultimodalSFTCollator(
         rendered,
-        tiny_qwen["processor"].image_processor,
-        tiny_qwen["tokenizer"].pad_token_id,
-        inspect.signature(transformers.Qwen3_5ForConditionalGeneration.forward).parameters,
+        tiny["processor"].image_processor,
+        tiny["tokenizer"].pad_token_id,
+        inspect.signature(model_class.forward).parameters,
     )
-    return collator([{MULTIMODAL_KEY: key} for key in rendered])
 
 
-def test_collator_rebuilds_the_renderer_image_tensors_in_order(tiny_qwen: dict[str, Any]) -> None:
+def test_collator_rebuilds_the_renderer_image_tensors_in_order(tiny: dict[str, Any]) -> None:
     import torch
+    from posttrain.train.backends.trl.multimodal import MULTIMODAL_KEY
     from posttrain.train.rendering import create_renderer
     from renderers import build_training_sample
 
     examples = (image_example("example/red", "red"), image_example("example/blue", "blue"))
-    samples = render(tiny_qwen, dataset(*examples))
-    batch = collate(tiny_qwen, samples)
+    samples = render(tiny, dataset(*examples))
+    batch = collator(tiny, samples)([{MULTIMODAL_KEY: f"train:{index}"} for index in range(len(samples))])
 
-    renderer = create_renderer(tiny_qwen["tokenizer"], QWEN_35_08B, QWEN35_RENDERER, processor=tiny_qwen["processor"])
+    renderer = create_renderer(tiny["tokenizer"], tiny["model"], tiny["renderer"], processor=tiny["processor"])
     expected = [
         build_training_sample(
             renderer, example.message_records(), role_to_mask=lambda _message: False
         ).multi_modal_data.mm_items["image"][0]
         for example in examples
     ]
-    assert torch.equal(batch["pixel_values"], torch.cat([torch.as_tensor(item["pixel_values"]) for item in expected]))
-    assert torch.equal(
-        batch["image_grid_thw"], torch.cat([torch.as_tensor(item["image_grid_thw"]) for item in expected])
-    )
+    for name in expected[0]:
+        assert torch.equal(batch[name], torch.cat([torch.as_tensor(item[name]) for item in expected])), name
     assert batch["input_ids"].shape == batch["labels"].shape == batch["mm_token_type_ids"].shape
     assert batch["attention_mask"].sum(dim=1).tolist() == [len(sample.input_ids) for sample in samples]
 
 
-def test_multimodal_lora_adapts_only_the_language_model(tiny_qwen: dict[str, Any]) -> None:
+def test_collator_refuses_images_that_do_not_fill_their_placeholders(tiny: dict[str, Any]) -> None:
+    from posttrain.train.backends.trl.multimodal import MULTIMODAL_KEY
+
+    (sample,) = render(tiny, dataset(image_example("example/red", "red")))
+    # The same placeholders, but a square image: its features no longer fit them.
+    resized = replace(sample, image_parts=({"type": "image_url", "image_url": {"url": data_url("red", (512, 512))}},))
+    with pytest.raises(ValueError, match="image placeholder tokens but its images produce"):
+        collator(tiny, (resized,))([{MULTIMODAL_KEY: "train:0"}])
+
+
+def test_multimodal_lora_adapts_only_the_language_model(tiny: dict[str, Any]) -> None:
     peft = pytest.importorskip("peft")
     import transformers
     from posttrain.train.backends.trl.multimodal import language_model_exclusion
 
-    base = transformers.AutoModelForMultimodalLM.from_pretrained(tiny_qwen["path"])
+    base = transformers.AutoModelForMultimodalLM.from_pretrained(tiny["path"])
     adapted = peft.get_peft_model(
         base, peft.LoraConfig(r=2, target_modules="all-linear", exclude_modules=language_model_exclusion(base))
     )
@@ -204,25 +283,44 @@ def test_multimodal_lora_adapts_only_the_language_model(tiny_qwen: dict[str, Any
 
     assert names
     assert all(".language_model." in name for name in names)
-    assert not any(".visual." in name for name in names)
+    assert not any(".vision" in name or ".visual." in name or ".audio" in name for name in names)
 
 
-def test_two_sft_steps_train_on_images_and_the_adapter_reloads(tiny_qwen: dict[str, Any], tmp_path: Path) -> None:
-    import inspect
-    import math
+def test_language_model_exclusion_finds_the_gemma_4_12b_unified_decoder() -> None:
+    torch = pytest.importorskip("torch")
+    transformers = pytest.importorskip("transformers")
+    from posttrain.train.backends.trl.multimodal import language_model_exclusion
 
+    try:
+        config = transformers.AutoConfig.from_pretrained(
+            GEMMA_4_12B_IT.base.repo_id, revision=GEMMA_4_12B_IT.base.revision, local_files_only=True
+        )
+    except OSError:
+        pytest.skip("the pinned Gemma 4 12B config is not cached")
+    with torch.device("meta"):
+        model = transformers.AutoModelForMultimodalLM.from_config(config)
+    pattern = language_model_exclusion(model)
+    import re
+
+    kept = [name for name, module in model.named_modules() if not re.fullmatch(pattern, name) and name]
+    assert type(model).__name__ == "Gemma4UnifiedForConditionalGeneration"
+    assert kept and all(".language_model" in f".{name}" for name in kept)
+
+
+def test_two_sft_steps_with_run_sft_arguments_train_on_images_and_reload(tiny: dict[str, Any], tmp_path: Path) -> None:
     peft = pytest.importorskip("peft")
     datasets = pytest.importorskip("datasets")
     trl = pytest.importorskip("trl")
     import transformers
     from posttrain.train.backends.trl.common import load_peft_adapter
-    from posttrain.train.backends.trl.multimodal import (
-        MULTIMODAL_KEY,
-        MultimodalSFTCollator,
-        language_model_exclusion,
-    )
+    from posttrain.train.backends.trl.multimodal import MULTIMODAL_KEY, language_model_exclusion
+    from posttrain.train.backends.trl.sft import _multimodal_batching, _sft_arguments
 
-    samples = render(tiny_qwen, dataset(image_example("example/red", "red"), image_example("example/blue", "blue")))
+    data = dataset(image_example("example/red", "red"), image_example("example/blue", "blue"))
+    loop = TrainingLoop(max_steps=2, per_device_batch_size=2, learning_rate=1e-3, checkpoint_steps=0)
+    assert loop.gradient_checkpointing  # the default run_sft trains with
+    sft_request = request(tiny["model"], tiny["renderer"], data, LoRAUpdate(rank=2, alpha=4), loop)
+    samples = render(tiny, data)
     rendered = {f"train:{index}": sample for index, sample in enumerate(samples)}
     rows = [
         {
@@ -233,41 +331,28 @@ def test_two_sft_steps_train_on_images_and_the_adapter_reloads(tiny_qwen: dict[s
         }
         for key, sample in rendered.items()
     ]
-    base = transformers.AutoModelForMultimodalLM.from_pretrained(tiny_qwen["path"])
+    base = transformers.AutoModelForMultimodalLM.from_pretrained(tiny["path"])
     model = peft.get_peft_model(
-        base, peft.LoraConfig(r=2, target_modules="all-linear", exclude_modules=language_model_exclusion(base))
+        base,
+        peft.LoraConfig(r=2, lora_alpha=4, target_modules="all-linear", exclude_modules=language_model_exclusion(base)),
     )
-    collator = MultimodalSFTCollator(
-        rendered,
-        tiny_qwen["processor"].image_processor,
-        tiny_qwen["tokenizer"].pad_token_id,
-        inspect.signature(model.get_base_model().forward).parameters,
-    )
+    arguments = _sft_arguments(sft_request, tmp_path / "out")
+    data_collator = _multimodal_batching(arguments, rendered, tiny["processor"], tiny["tokenizer"], model)
+    arguments.update(use_cpu=True, bf16=False, dataloader_pin_memory=False)  # CPU-only differences from a GPU job
     trainer = trl.SFTTrainer(
         model=model,
-        args=trl.SFTConfig(
-            output_dir=str(tmp_path / "out"),
-            max_steps=2,
-            per_device_train_batch_size=2,
-            learning_rate=1e-3,
-            report_to=[],
-            use_cpu=True,
-            save_strategy="no",
-            dataset_kwargs={"skip_prepare_dataset": True},
-            remove_unused_columns=False,
-            packing=False,
-        ),
+        args=trl.SFTConfig(**arguments),
         train_dataset=datasets.Dataset.from_list(rows),
-        processing_class=tiny_qwen["tokenizer"],
-        data_collator=collator,
+        processing_class=tiny["tokenizer"],
+        data_collator=data_collator,
     )
     output = trainer.train()
     model.save_pretrained(tmp_path / "adapter")
 
     assert math.isfinite(output.training_loss)
-    variant = replace(QWEN_35_08B, artifact=LocalArtifactRef(tmp_path / "adapter", "a" * 64), form="adapter")
+    variant = replace(tiny["model"], artifact=LocalArtifactRef(tmp_path / "adapter", "a" * 64), form="adapter")
     reloaded = load_peft_adapter(
-        transformers.AutoModelForMultimodalLM.from_pretrained(tiny_qwen["path"]),
+        transformers.AutoModelForMultimodalLM.from_pretrained(tiny["path"]),
         variant,
         {"PeftModel": peft.PeftModel},
         trainable=False,

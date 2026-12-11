@@ -11,6 +11,7 @@ from typing import Any
 from posttrain.common import RunContext
 from posttrain.data import SupervisedDataset
 
+from ...bindings import LoRAUpdate
 from ...rendering import RenderedSFTExample, render_supervised
 from ...requests import SFTRequest
 from .common import (
@@ -48,6 +49,9 @@ def run_sft(
             f"supervised data contains images, but model {request.model.id!r} accepts "
             f"{', '.join(request.model.capabilities.modalities)} only"
         )
+    if multimodal and not isinstance(request.training.update, LoRAUpdate):
+        # QLoRA would quantise the vision tower too, and full updates would train it; neither is qualified.
+        raise ValueError("supervised data with images supports LoRA updates only")
     try:
         from trl.trainer.sft_config import SFTConfig  # pyright: ignore[reportMissingImports]
         from trl.trainer.sft_trainer import SFTTrainer  # pyright: ignore[reportMissingImports]
@@ -109,14 +113,9 @@ def run_sft(
             validation_dataset = imports["Dataset"].from_list(rows("validation", validation_samples))
     emit_parameter_counts(context, model, request.training.update)
     arguments = _sft_arguments(request, output_dir)
-    data_collator = None
-    if processor is not None:
-        # TRL's text collator would drop the image inputs; this one adds them per batch.
-        arguments["remove_unused_columns"] = False
-        forward = (model.get_base_model() if hasattr(model, "get_base_model") else model).forward
-        data_collator = MultimodalSFTCollator(
-            rendered, processor.image_processor, tokenizer.pad_token_id, inspect.signature(forward).parameters
-        )
+    data_collator = (
+        _multimodal_batching(arguments, rendered, processor, tokenizer, model) if processor is not None else None
+    )
     validation = request.settings.validation
     callback = callback_type(context, imports)()
     checkpoint_callback = checkpoint_callback_type(
@@ -195,6 +194,26 @@ def _backend_option_bool(request: SFTRequest, name: str, default: bool) -> bool:
     if not isinstance(value, bool):
         raise ValueError(f"SFT backend option {name!r} must be a boolean")
     return value
+
+
+def _multimodal_batching(
+    arguments: dict[str, Any],
+    rendered: Mapping[str, RenderedSFTExample],
+    processor: Any,
+    tokenizer: Any,
+    model: Any,
+) -> MultimodalSFTCollator:
+    """Switch trainer arguments to image batches and build their collator.
+
+    TRL's text collator would drop the image inputs, and trainer column pruning would drop the row key the collator
+    uses to find each example's images.
+    """
+
+    arguments["remove_unused_columns"] = False
+    forward = (model.get_base_model() if hasattr(model, "get_base_model") else model).forward
+    return MultimodalSFTCollator(
+        rendered, processor.image_processor, tokenizer.pad_token_id, inspect.signature(forward).parameters
+    )
 
 
 def _sft_arguments(request: SFTRequest, output_dir: Path) -> dict[str, Any]:
