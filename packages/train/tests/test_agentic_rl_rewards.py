@@ -538,3 +538,20 @@ def test_harm_cap_keeps_a_harmful_turn_at_or_below_minus_its_debit():
     assert net.token_advantages[0][0] - episode > -0.5  # net credit can be positive or mild
     assert capped.token_advantages[0][0] - episode <= -0.5 + 1e-12
     assert capped.token_advantages[0][1] == pytest.approx(net.token_advantages[0][1])  # other turns unchanged
+
+
+def test_turn_credit_share_counts_td_credit():
+    common = dict(
+        outcome_reward=None,
+        length_bonus=None,
+        turn_anchor="progress",
+        turn_advantage="td",
+        discount_gamma=1.0,
+        potential_beta=2.0,
+    )
+    win = _turned("t", 0, 1.0, [(0.0, (), 0.0), (1.0, ("g1",), 0.0)], success=1.0)
+    lose = _turned("t", 1, 0.0, [(0.0, (), 0.0), (0.0, (), 0.0)], success=0.0)
+    result = compute_sampo_advantages(sampo(**common), ["t"] * 4, [win, lose, lose, lose])
+    evidence = result.hierarchy_evidence(1.0)
+    assert evidence["train/rl/turn_credit_share"][0] > 0
+    assert evidence["train/rl/turn_advantage_abs_mean"][0] > 0

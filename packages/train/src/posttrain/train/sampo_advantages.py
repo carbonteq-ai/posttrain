@@ -53,12 +53,14 @@ class SAMPOAdvantages:
         a turn's credit is its own, and how many turns had anything to compare.
         """
 
+        # A turn's own credit is its return-based term plus any potential-guided or TD term.
+        potentials = self.potential_advantages or tuple((0.0,) * len(values) for values in self.turn_advantages)
         turns = [
-            (episode, turn, size)
-            for episode, turn_values, sizes in zip(
-                self.episode_advantages, self.turn_advantages, self.anchor_group_sizes, strict=True
+            (episode, turn + potential, size)
+            for episode, turn_values, potential_values, sizes in zip(
+                self.episode_advantages, self.turn_advantages, potentials, self.anchor_group_sizes, strict=True
             )
-            for turn, size in zip(turn_values, sizes, strict=True)
+            for turn, potential, size in zip(turn_values, potential_values, sizes, strict=True)
         ]
         evidence = {
             "train/rl/episode_advantage_abs_mean": (
