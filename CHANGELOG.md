@@ -9,6 +9,12 @@ Series overviews: [v0.4 release notes](docs/releases/v0.4.md) and
 
 ## Unreleased
 
+### Changed
+
+- TRL training loads every model family through `AutoModelForCausalLM`.
+  Transformers already resolves Gemma 4 to its multimodal class, so the Gemma 4
+  special case is gone and each family loads the same class as before.
+
 ## 0.5.1 - 2026-12-11
 
 Agentic RL correctness. Two Posttrain GRPO runs from a trained adapter had silently

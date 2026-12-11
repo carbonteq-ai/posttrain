@@ -44,7 +44,6 @@ def framework_imports() -> dict[str, Any]:
         from peft import LoraConfig, PeftModel, get_peft_model, prepare_model_for_kbit_training
         from transformers import (
             AutoModelForCausalLM,
-            AutoModelForMultimodalLM,
             AutoTokenizer,
             BitsAndBytesConfig,
             TrainerCallback,
@@ -61,7 +60,6 @@ def framework_imports() -> dict[str, Any]:
         "get_peft_model": get_peft_model,
         "prepare_model_for_kbit_training": prepare_model_for_kbit_training,
         "AutoModelForCausalLM": AutoModelForCausalLM,
-        "AutoModelForMultimodalLM": AutoModelForMultimodalLM,
         "AutoTokenizer": AutoTokenizer,
         "BitsAndBytesConfig": BitsAndBytesConfig,
         "TrainerCallback": TrainerCallback,
@@ -237,14 +235,6 @@ def load_tokenizer(model: ModelVariant, imports: dict[str, Any]) -> Any:
     return tokenizer
 
 
-def trainable_model_factory(model: ModelVariant, imports: dict[str, Any]) -> Any:
-    """Select the Transformers factory required by a supported model family."""
-
-    if model.family == "gemma4":
-        return imports["AutoModelForMultimodalLM"]
-    return imports["AutoModelForCausalLM"]
-
-
 def load_trainable_model(
     model: ModelVariant,
     update: ParameterUpdatePlan,
@@ -320,7 +310,8 @@ def load_pretrained_base(
     }
     if quantization_config is not None:
         load_options["quantization_config"] = quantization_config
-    return trainable_model_factory(model, imports).from_pretrained(model.base.repo_id, **load_options)
+    # Transformers picks each family's causal-LM class (Gemma 4: its multimodal class; Qwen3.5: text-only).
+    return imports["AutoModelForCausalLM"].from_pretrained(model.base.repo_id, **load_options)
 
 
 # Vision-language checkpoints (for example Qwen3.5 loaded as ...ForConditionalGeneration) name their
@@ -1015,7 +1006,6 @@ __all__ = [
     "preserve_recovery_checkpoint_after_error",
     "publish_checkpoint_views",
     "publish_interrupted_recovery_checkpoint",
-    "trainable_model_factory",
     "trainer_lifecycle",
     "trainer_arguments",
     "vllm_rollout_options",

@@ -8,7 +8,7 @@ from typing import Any, cast
 
 import pytest
 from posttrain.common import JsonValue, ProducedArtifact
-from posttrain.common.variants import GEMMA_4_12B_IT, K2_HORIZON_7B, LFM_25_12B_THINKING, QWEN_35_2B
+from posttrain.common.variants import GEMMA_4_12B_IT, K2_HORIZON_7B, QWEN_35_2B
 from posttrain.train import LoRAUpdate, TrainingLoop
 from posttrain.train.backends.trl.common import (
     checkpoint_callback_type,
@@ -16,18 +16,9 @@ from posttrain.train.backends.trl.common import (
     load_trainable_model,
     preserve_recovery_checkpoint_after_error,
     publish_interrupted_recovery_checkpoint,
-    trainable_model_factory,
     vllm_rollout_options,
 )
 from posttrain.train.backends.trl.policy_config import _configure_torch_compile
-
-
-class CausalFactory:
-    pass
-
-
-class MultimodalFactory:
-    pass
 
 
 def test_runtime_observation_does_not_require_unused_quantization_package(monkeypatch):
@@ -48,12 +39,6 @@ def test_runtime_observation_does_not_require_unused_quantization_package(monkey
     )
     assert events[0][1]["bitsandbytes"] is None
     assert events[0][1]["trl"] == "test-version"
-
-
-IMPORTS = {
-    "AutoModelForCausalLM": CausalFactory,
-    "AutoModelForMultimodalLM": MultimodalFactory,
-}
 
 
 @dataclass
@@ -82,10 +67,14 @@ def _write_lora_recovery_checkpoint(path: Path) -> None:
     (path / "trainer_state.json").write_text('{"global_step": 4}\n', encoding="utf-8")
 
 
-def test_trainable_model_factory_uses_multimodal_loader_for_gemma4() -> None:
-    assert trainable_model_factory(QWEN_35_2B, IMPORTS) is CausalFactory
-    assert trainable_model_factory(LFM_25_12B_THINKING, IMPORTS) is CausalFactory
-    assert trainable_model_factory(GEMMA_4_12B_IT, IMPORTS) is MultimodalFactory
+def test_causal_lm_auto_class_keeps_each_family_on_its_trained_class() -> None:
+    pytest.importorskip("transformers")
+    from transformers.models.auto.modeling_auto import MODEL_FOR_CAUSAL_LM_MAPPING_NAMES
+
+    # Training loads every family through AutoModelForCausalLM: Gemma 4 must stay on its multimodal
+    # class and Qwen3.5 on its text-only class.
+    assert MODEL_FOR_CAUSAL_LM_MAPPING_NAMES["gemma4"] == "Gemma4ForConditionalGeneration"
+    assert MODEL_FOR_CAUSAL_LM_MAPPING_NAMES["qwen3_5"] == "Qwen3_5ForCausalLM"
 
 
 def test_trainable_model_loader_honors_requested_dtype() -> None:
@@ -100,7 +89,6 @@ def test_trainable_model_loader_honors_requested_dtype() -> None:
     imports = {
         "torch": SimpleNamespace(bfloat16="bf16", float32="fp32"),
         "AutoModelForCausalLM": Factory,
-        "AutoModelForMultimodalLM": Factory,
         "get_peft_model": lambda model, _config: model,
         "LoraConfig": lambda **_kwargs: object(),
     }
@@ -139,7 +127,6 @@ def test_trainable_model_loader_expands_explicit_lora_target_module_csv() -> Non
     imports = {
         "torch": SimpleNamespace(bfloat16="bf16", float32="fp32"),
         "AutoModelForCausalLM": Factory,
-        "AutoModelForMultimodalLM": Factory,
         "get_peft_model": lambda model, _config: model,
         "LoraConfig": lambda **kwargs: lora_configs.append(kwargs) or object(),
     }

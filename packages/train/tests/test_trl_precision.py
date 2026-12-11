@@ -114,7 +114,6 @@ def test_float16_loading_is_limited_to_lora_updates() -> None:
     imports = {
         "torch": SimpleNamespace(bfloat16="bf16", float16="fp16", float32="fp32"),
         "AutoModelForCausalLM": Factory,
-        "AutoModelForMultimodalLM": Factory,
         "get_peft_model": lambda model, _config: model,
         "LoraConfig": lambda **_kwargs: object(),
     }
