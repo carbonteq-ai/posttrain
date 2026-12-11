@@ -50,6 +50,12 @@ audio are out of scope. They are listed under "Follow-up work" in `Outcomes & Re
 - [x] (2026-12-11) Milestone 5 (changed): `run_sft` refuses an image dataset for a model without image capability,
   before anything loads; no planning-time check (see Decision Log). The supervised job-kind profile and lock gain
   torchvision, which both processors need.
+- [x] (2026-12-11) Review fixes: the collator checks placeholder tokens against image features (Qwen3.5 from
+  `image_grid_thw` and the processor's merge size, Gemma 4 from `num_soft_tokens_per_image`); image datasets accept
+  LoRA updates only; the multimodal tests run for Qwen3.5 and Gemma 4 (19 passed on CPU), train through
+  `_sft_arguments` with gradient checkpointing on, and check the language-model-only LoRA rule on Gemma 4 12B's
+  `Gemma4UnifiedForConditionalGeneration` layout; the qualification scores answers per example and compares
+  true-image with blank-image accuracy.
 - [ ] Republish the supervised job-kind image so `posttrain-release check` passes again (release step, not run).
 - [ ] Milestone 6: GPU qualification on Qwen3.5-0.8B on `pop-os.lan` (8 GB) with
   `scripts/qualification/multimodal_sft_qualification.py` and `scripts/qualification/multimodal-sft.dstack.yml`.
@@ -135,6 +141,11 @@ audio are out of scope. They are listed under "Follow-up work" in `Outcomes & Re
 - Decision: validate image parts only; leave other content part types as they are.
   Rationale: existing datasets may carry part types Posttrain does not know (reasoning or tool parts), and rejecting
   them would break them. Image parts are the ones that must be inline for reproducibility.
+  Date/Author: 2026-12-11, plan author.
+
+- Decision: image datasets train LoRA updates only.
+  Rationale: QLoRA would quantise the frozen vision tower along with the language model, and a full update would
+  train the vision tower; neither is qualified. `run_sft` refuses both before loading anything.
   Date/Author: 2026-12-11, plan author.
 
 - Decision: `train.dpo` refuses preference examples with images instead of silently training on text.
