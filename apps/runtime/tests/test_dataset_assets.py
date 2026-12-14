@@ -6,15 +6,31 @@ import hashlib
 import json
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 from posttrain.common import ContractError
-from posttrain.data import AssetRecord, DatasetLoadPlan, DatasetMaterialization, dataset_asset_root
+from posttrain.data import (
+    AssetRecord,
+    BuiltDatasetSource,
+    DatasetLoadPlan,
+    DatasetMaterialization,
+    LocalDatasetInput,
+    PythonDatasetBuilder,
+    SupervisedDataset,
+    dataset_asset_root,
+    message_image_parts,
+    resolve_asset_url,
+)
 from posttrain.data import load_materialized_dataset as load_dataset
-from posttrain.data.assets import asset_list_digest, manifest_assets
+from posttrain.data.assets import asset_list_digest, image_part_url, manifest_assets
 from posttrain.execution import DatasetPackageLock
 from posttrain.execution.job_package import _dataset_lock
-from posttrain_runtime.execute import _verify_datasets
+from posttrain.execution_pack import DatasetPackRequest, ImmutableDatasetPackager
+from posttrain.work import JobRuntime
+from posttrain.work.runner import ResolvedSeat
+from posttrain_runtime.execute import _configure_runtime, _verify_datasets
 
 PNG = bytes.fromhex(
     "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
@@ -184,3 +200,81 @@ def _package_lock_only() -> DatasetPackageLock:
         assets_count=1,
         assets_bytes=len(PNG),
     )
+
+
+BUILDER = f"""
+import base64
+
+PNG = {PNG!r}
+
+
+def build(ctx):
+    # One page as a workspace file, and the same page inline with trailing bytes so it is a second, distinct asset.
+    page = ctx.workspace / "page.png"
+    page.write_bytes(PNG)
+    inline = "data:image/png;base64," + base64.b64encode(PNG + b"second").decode()
+    for row in ctx.records("raw"):
+        images = [page.as_uri(), inline][: row["pages"]]
+        content = [{{"type": "image_url", "image_url": {{"url": url}}}} for url in images]
+        yield {{
+            "messages": [
+                {{"role": "user", "content": [*content, {{"type": "text", "text": "Read it."}}]}},
+                {{"role": "assistant", "content": "ok"}},
+            ]
+        }}
+"""
+
+
+def test_a_job_reads_the_images_the_packager_wrote(tmp_path: Path) -> None:
+    """Pack two image datasets for real, then verify and load them the way a worker does."""
+
+    (tmp_path / "builder.py").write_text(BUILDER, encoding="utf-8")
+    (tmp_path / "train.jsonl").write_text('{"pages": 1}\n{"pages": 2}\n', encoding="utf-8")
+    (tmp_path / "validation.jsonl").write_text('{"pages": 2}\n', encoding="utf-8")
+    plans = {
+        seat: DatasetLoadPlan(
+            id=f"datasets/pages-{seat}@1",
+            revision="1",
+            kind="supervised",
+            source=BuiltDatasetSource(
+                builder=PythonDatasetBuilder("builder:build"), inputs={"raw": LocalDatasetInput(f"{seat}.jsonl")}
+            ),
+            format="messages",
+        )
+        for seat in ("train", "validation")
+    }
+    root = (tmp_path / "package").resolve()
+    packed = ImmutableDatasetPackager(
+        state_dir=(tmp_path / "state").resolve(),
+        project_root=tmp_path.resolve(),
+        code_snapshot_digest="c" * 64,
+        dependency_lock_digest="d" * 64,
+    ).package([DatasetPackRequest(seat, plan) for seat, plan in plans.items()], output_root=root)
+    # The worker only has the job manifest's JSON and the package directory.
+    locks = tuple(_dataset_lock(json.loads(json.dumps(lock.to_payload()))) for lock in packed.locks)
+    (tmp_path / "state").rename(tmp_path / "state-of-the-packing-machine")
+
+    manifest = MagicMock(datasets=locks)
+    package = SimpleNamespace(root=root, manifest=manifest, datasets=_verify_datasets(root, manifest))
+    runtime = _configure_runtime(
+        JobRuntime(MagicMock(), {}),
+        package,  # pyright: ignore[reportArgumentType]
+        MagicMock(target={}),
+    )
+    assert runtime.seat_resolver is not None
+    pages = {}
+    for seat, plan in plans.items():
+        dataset = runtime.seat_resolver(ResolvedSeat(seat, plan, None, "project"))
+        assert isinstance(dataset, SupervisedDataset)
+        assert dataset.modalities == ("text", "image")
+        asset_root = dataset_asset_root(dataset.metadata)
+        assert asset_root is not None and asset_root.is_relative_to(root)
+        pages[seat] = [
+            [
+                Path(resolve_asset_url(str(image_part_url(part)), asset_root).removeprefix("file://")).read_bytes()
+                for message in example.message_records()
+                for part in message_image_parts(message)
+            ]
+            for example in dataset.examples
+        ]
+    assert pages == {"train": [[PNG], [PNG, PNG + b"second"]], "validation": [[PNG, PNG + b"second"]]}

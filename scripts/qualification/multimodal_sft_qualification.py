@@ -1,13 +1,18 @@
 """Qualify image-and-text SFT end to end on one GPU with Qwen3.5-0.8B.
 
 Runs the framework's own ``run_sft`` on a generated colour-and-shape dataset whose answers cannot be produced without
-the image, then checks what the plan's Milestone 6 requires:
+the image. Training data is materialized the way a packaged job's is, so its images are content-addressed files beside
+``data.jsonl``; validation data is assembled in the job with ``AssetWriter`` and names its own ``asset_root``. Some
+examples carry two images, and one carries an image too large for ``max_length``. It then checks:
 
-1. training loss falls and ``train/data/images`` counts every training image;
-2. the adapter has no vision-tower tensors and reloads strictly through ``load_peft_adapter``;
-3. on held-out examples the trained adapter's summed answer log-probability is at least 1 nat higher with the true
-   image than with a blank one (a model that reads the image perfectly gains about ln 5 + ln 3 = 2.7 nats);
-4. vLLM serves the base model with the adapter and names colour and shape for most held-out images, clearly more often
+1. training loss falls, ``train/data/images`` counts every image of every kept example, and
+   ``drop_rows_over_max_length`` leaves out exactly the over-long example and names it;
+2. validation on held-out examples runs during training, and its loss is finite and falls;
+3. the adapter has no vision-tower tensors and reloads strictly through ``load_peft_adapter``;
+4. on held-out examples the trained adapter's summed answer log-probability is at least 1 nat higher with the true
+   image than with a blank one (a model that reads the image perfectly gains about ln 5 + ln 3 = 2.7 nats), and on
+   held-out two-image examples at least 1 nat higher with the images in order than swapped;
+5. vLLM serves the base model with the adapter and names colour and shape for most held-out images, clearly more often
    than for blank images, and also loads the adapter with ``language_model_only``.
 
 Usage (inside the online-RL TRL job-kind image, which carries torch, TRL, the renderers fork, torchvision and vLLM):
@@ -32,7 +37,11 @@ from typing import Any
 COLOURS = ("red", "green", "blue", "yellow", "purple")
 SHAPES = ("square", "circle", "triangle")
 QUESTION = "What colour and shape is drawn in this image? Answer in one short sentence."
+PAIR_QUESTION = "What colour and shape is drawn in each image? Answer in order, in one short sentence."
+MAX_LENGTH = 384
+VALIDATION_STEPS = 20
 SIZE = 96
+type Item = tuple[str, str, int]  # colour, shape, rendering
 RENDERINGS = 4  # distinct images per colour-and-shape pair: position, size and background vary
 
 
@@ -69,40 +78,102 @@ def answer(colour: str, shape: str) -> str:
     return f"A {colour} {shape}."
 
 
-def example(index: int, colour: str, shape: str, variant: int, *, blank: bool = False) -> Any:
-    from posttrain.data import SupervisedExample
+def messages(pictures: list[Any], question: str, reply: str) -> list[dict[str, Any]]:
+    images = [{"type": "image_url", "image_url": {"url": data_url(picture)}} for picture in pictures]
+    return [
+        {"role": "user", "content": [*images, {"type": "text", "text": question}]},
+        {"role": "assistant", "content": reply},
+    ]
 
-    return SupervisedExample(
-        f"example/{index}",
-        (
-            {
-                "role": "user",
-                "content": [
-                    {"type": "image_url", "image_url": {"url": data_url(image(colour, shape, variant, blank=blank))}},
-                    {"type": "text", "text": QUESTION},
-                ],
-            },
-            {"role": "assistant", "content": answer(colour, shape)},
-        ),
-        (1,),
+
+def single(item: Item, *, blank: bool = False) -> list[dict[str, Any]]:
+    colour, shape, variant = item
+    return messages([image(colour, shape, variant, blank=blank)], QUESTION, answer(colour, shape))
+
+
+def pair(first: Item, second: Item, *, swapped: bool = False) -> list[dict[str, Any]]:
+    """Two images and an answer naming them in order; ``swapped`` shows the images in the wrong order."""
+
+    pictures = [image(*first), image(*second)]
+    reply = f"First a {first[0]} {first[1]}, then a {second[0]} {second[1]}."
+    return messages(pictures[::-1] if swapped else pictures, PAIR_QUESTION, reply)
+
+
+def pairs(items: list[Item], count: int) -> list[tuple[Item, Item]]:
+    """``count`` distinct ordered pairs of differently coloured and shaped items."""
+
+    import random
+
+    choices = [(a, b) for a in items for b in items if a[0] != b[0] and a[1] != b[1]]
+    return random.Random(7).sample(choices, count)
+
+
+def in_job_dataset(name: str, conversations: list[list[dict[str, Any]]], assets: Path) -> Any:
+    """A dataset assembled inside the job: its images live in ``assets``, which its metadata names."""
+
+    from posttrain.data import ASSET_ROOT_METADATA, AssetWriter, SupervisedDataset, SupervisedExample
+
+    writer = AssetWriter(assets)
+    examples = tuple(
+        SupervisedExample(f"{name}/{index}", tuple(writer.externalize(conversation)), (1,))
+        for index, conversation in enumerate(conversations)
     )
+    return SupervisedDataset(f"qualification/{name}", "1" * 40, examples, {ASSET_ROOT_METADATA: str(assets)})
 
 
-def splits() -> tuple[list[tuple[str, str, int]], list[tuple[str, str, int]]]:
+def packaged_dataset(conversations: list[list[dict[str, Any]]], root: Path) -> Any:
+    """Materialize and load a dataset as a packaged job does, with its images in ``assets/`` beside ``data.jsonl``."""
+
+    from posttrain.data import DatasetLoadPlan, load_materialized_dataset, materialize_dataset
+
+    root.mkdir(parents=True, exist_ok=True)
+    rows = "".join(json.dumps({"messages": conversation}) + "\n" for conversation in conversations)
+    (root / "train.jsonl").write_text(rows, encoding="utf-8")
+    plan = DatasetLoadPlan(
+        id="datasets/colour-shapes@1",
+        revision="1",
+        kind="supervised",
+        source={"kind": "jsonl", "path": "train.jsonl"},
+        format="messages",
+    )
+    return load_materialized_dataset(plan, materialize_dataset(plan, state_dir=root / "state", project_root=root))
+
+
+def datasets(root: Path) -> tuple[Any, Any]:
+    """(training, validation); the last training example's image is too large for ``MAX_LENGTH``."""
+
+    from PIL import Image
+
+    training, held_out = splits()
+    oversized = messages([Image.new("RGB", (1024, 1024), "red")], QUESTION, answer("red", "square"))
+    train_data = packaged_dataset(
+        [*(single(item) for item in training), *(pair(*items) for items in pairs(training, 24)), oversized],
+        root / "packaged",
+    )
+    validation_data = in_job_dataset(
+        "validation",
+        [*(single(item) for item in held_out), *(pair(*items) for items in pairs(held_out, 8))],
+        root / "validation-assets",
+    )
+    return train_data, validation_data
+
+
+def splits() -> tuple[list[Item], list[Item]]:
     """(colour, shape, rendering) triples; held-out pairs never appear in training, in any rendering."""
 
-    pairs = [(colour, shape) for colour in COLOURS for shape in SHAPES]
-    held_out = pairs[::5]  # one pair in five, so every colour and shape still appears in training
+    kinds = [(colour, shape) for colour in COLOURS for shape in SHAPES]
+    held_out = kinds[::5]  # one pair in five, so every colour and shape still appears in training
     expand = lambda chosen: [(colour, shape, variant) for colour, shape in chosen for variant in range(RENDERINGS)]  # noqa: E731
-    return expand([pair for pair in pairs if pair not in held_out]), expand(held_out)
+    return expand([kind for kind in kinds if kind not in held_out]), expand(held_out)
 
 
 @dataclass
 class Capture:
     metrics_seen: list[dict[str, Any]] = field(default_factory=list)
+    events: list[dict[str, Any]] = field(default_factory=list)
 
     def event(self, observation: Any) -> None:
-        del observation
+        self.events.append({"name": observation.name, **dict(observation.attributes)})
 
     def metric(self, observation: Any) -> None:
         self.metrics_seen.append({observation.name: observation.value, "step": observation.step})
@@ -123,22 +194,22 @@ class Capture:
 def train(evidence: Path) -> dict[str, Any]:
     from posttrain.common import ExecutionTarget, RunContext
     from posttrain.common.variants import QWEN_35_08B
-    from posttrain.data import SupervisedDataset
     from posttrain.train import (
         QWEN35_RENDERER,
         LoRAUpdate,
         SFTRequest,
         SFTSettings,
+        SFTValidationSettings,
         TrainingBinding,
         TrainingLoop,
         TrainingParallelism,
     )
     from posttrain.train.backends.trl.sft import run_sft
 
-    training, _ = splits()
-    examples = [example(index, *item) for index, item in enumerate(training)]
-    data = SupervisedDataset("qualification/colour-shapes", "1" * 40, tuple(examples))
-    loop = TrainingLoop(max_steps=40, max_length=384, per_device_batch_size=4, learning_rate=5e-4, checkpoint_steps=0)
+    data, validation_data = datasets(evidence / "data")
+    loop = TrainingLoop(
+        max_steps=60, max_length=MAX_LENGTH, per_device_batch_size=4, learning_rate=5e-4, checkpoint_steps=0
+    )
     target = ExecutionTarget("targets/local-cuda-8gb", "1", "cuda", placement={"world_size": 1})
     binding = TrainingBinding(
         "training/qwen3.5-0.8b-visual-sft",
@@ -148,8 +219,14 @@ def train(evidence: Path) -> dict[str, Any]:
         LoRAUpdate(rank=8, alpha=16),
         target,
         TrainingParallelism(),
+        backend_options={"drop_rows_over_max_length": True},
     )
-    request = SFTRequest(QWEN_35_08B, data, SFTSettings("qwen3.5-0.8b/visual-sft-qualification", loop), binding)
+    settings = SFTSettings(
+        "qwen3.5-0.8b/visual-sft-qualification",
+        loop,
+        validation=SFTValidationSettings(steps=VALIDATION_STEPS, per_device_batch_size=4, on_start=True),
+    )
+    request = SFTRequest(QWEN_35_08B, data, settings, binding, validation_data=validation_data)
     capture = Capture()
     workspace = evidence / "run"
     workspace.mkdir(parents=True, exist_ok=True)
@@ -162,14 +239,31 @@ def train(evidence: Path) -> dict[str, Any]:
         workspace=workspace,
         observer=capture,  # pyright: ignore[reportArgumentType]
     )
-    run_sft(context, request, data, None, workspace / "output")
+    run_sft(context, request, data, validation_data, workspace / "output")
     losses = [entry["train/loss"] for entry in capture.metrics_seen if "train/loss" in entry]
     if not losses:
         losses = [entry["loss"] for entry in capture.metrics_seen if "loss" in entry]
-    images = next((entry["train/data/images"] for entry in capture.metrics_seen if "train/data/images" in entry), 0)
+
+    def recorded(name: str) -> list[Any]:
+        return [entry[name] for entry in capture.metrics_seen if name in entry]
+
+    kept = data.examples[:-1]
     adapter = workspace / "adapter"  # run_sft exports beside its output directory
     (evidence / "metrics.json").write_text(json.dumps(capture.metrics_seen, default=str, indent=1))
-    return {"adapter": str(adapter), "losses": losses, "train_images": images, "train_examples": len(examples)}
+    return {
+        "adapter": str(adapter),
+        "losses": losses,
+        "validation_losses": recorded("train/validation/loss"),
+        "train_images": recorded("train/data/images"),
+        "kept_images": sum(example.image_count for example in kept),
+        "kept_examples": len(kept),
+        "validation_images": recorded("train/validation/data/images"),
+        "dropped_examples": recorded("train/data/dropped_examples"),
+        "dropped_ids": [
+            list(event["example_ids"]) for event in capture.events if event["name"] == "sft_examples_dropped"
+        ],
+        "over_long_id": data.examples[-1].id,
+    }
 
 
 def score(adapter: Path) -> dict[str, Any]:
@@ -179,7 +273,6 @@ def score(adapter: Path) -> dict[str, Any]:
     import torch
     from posttrain.common import LocalArtifactRef
     from posttrain.common.variants import QWEN_35_08B
-    from posttrain.data import SupervisedDataset
     from posttrain.train import QWEN35_RENDERER
     from posttrain.train.backends.trl.common import load_peft_adapter
     from posttrain.train.backends.trl.multimodal import MULTIMODAL_KEY, MultimodalSFTCollator
@@ -197,17 +290,17 @@ def score(adapter: Path) -> dict[str, Any]:
     model = load_peft_adapter(base, variant, {"PeftModel": __import__("peft").PeftModel}, trainable=False).eval()
     _, held_out = splits()
 
-    def answer_logp(blank: bool, use_adapter: bool) -> float:
+    def answer_logp(name: str, conversations: list[list[dict[str, Any]]], use_adapter: bool = True) -> float:
         """Mean over held-out examples of the summed log-probability of the supervised answer tokens.
 
         A sum per example, not a mean per token: the answer's scaffold tokens score the same with or without the
         image, so only the colour and shape tokens move it.
         """
 
-        data = SupervisedDataset(
-            "held-out", "2" * 40, tuple(example(index, *item, blank=blank) for index, item in enumerate(held_out))
+        data = in_job_dataset(name, conversations, adapter.parent / "scoring-assets")
+        samples = render_supervised(
+            tokenizer, QWEN_35_08B, data, QWEN35_RENDERER, max_length=MAX_LENGTH, processor=processor
         )
-        samples = render_supervised(tokenizer, QWEN_35_08B, data, QWEN35_RENDERER, max_length=384, processor=processor)
         rendered = {str(index): sample for index, sample in enumerate(samples)}
         collator = MultimodalSFTCollator(
             rendered,
@@ -229,13 +322,18 @@ def score(adapter: Path) -> dict[str, Any]:
         chosen = logps.gather(-1, targets.clamp(min=0).unsqueeze(-1)).squeeze(-1)
         return float((chosen * mask).sum(dim=1).mean())
 
+    true_images = [single(item) for item in held_out]
+    held_out_pairs = pairs(held_out, 8)
     return {
         "adapter_tensors": len(names),
         "vision_tensors": sum(".visual." in name for name in names),
         "held_out_examples": len(held_out),
-        "trained_true_images": answer_logp(blank=False, use_adapter=True),
-        "trained_blank_images": answer_logp(blank=True, use_adapter=True),
-        "base_true_images": answer_logp(blank=False, use_adapter=False),
+        "trained_true_images": answer_logp("true", true_images),
+        "trained_blank_images": answer_logp("blank", [single(item, blank=True) for item in held_out]),
+        "base_true_images": answer_logp("base", true_images, use_adapter=False),
+        "held_out_pairs": len(held_out_pairs),
+        "trained_pairs_in_order": answer_logp("in-order", [pair(*items) for items in held_out_pairs]),
+        "trained_pairs_swapped": answer_logp("swapped", [pair(*items, swapped=True) for items in held_out_pairs]),
     }
 
 
@@ -339,11 +437,18 @@ def main() -> None:
     print("RESULT " + json.dumps({"serving": results["serving"]}))
     losses = trained["losses"]
     first, last = sum(losses[:5]) / 5, sum(losses[-5:]) / 5
+    validation = trained["validation_losses"]
     results["acceptance"] = acceptance = {
         "loss_falls": bool(last < first),
-        "images_counted": trained["train_images"] == trained["train_examples"],
+        "images_counted": trained["train_images"] == [trained["kept_images"]],
+        "over_long_example_dropped": trained["dropped_examples"] == [1]
+        and trained["dropped_ids"] == [[trained["over_long_id"]]],
+        "validation_loss_falls": len(validation) >= 2
+        and all(math.isfinite(loss) for loss in validation)
+        and validation[-1] < validation[0],
         "no_vision_tensors": scores["vision_tensors"] == 0,
         "images_used": scores["trained_true_images"] - scores["trained_blank_images"] >= 1.0,
+        "image_order_used": scores["trained_pairs_in_order"] - scores["trained_pairs_swapped"] >= 1.0,
         "serves_with_images": not results["serving"][0].get("error")
         and (results["serving"][0].get("correct") or 0) >= math.ceil(scores["held_out_examples"] / 2)
         and (results["serving"][0].get("correct") or 0) > (results["serving"][0].get("correct_blank") or 0),

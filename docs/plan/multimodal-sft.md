@@ -49,7 +49,7 @@ audio are out of scope. They are listed under "Follow-up work" in `Outcomes & Re
   tiny Qwen3.5 with images pass on CPU, and the saved adapter reloads strictly.
 - [x] (2026-12-11) Milestone 5 (changed): `run_sft` refuses an image dataset for a model without image capability,
   before anything loads; no planning-time check (see Decision Log). The supervised job-kind profile and lock gain
-  torchvision, which both processors need.
+  torchvision, which both processors need (moved to its own change on 2026-12-14, see Decision Log).
 - [x] (2026-12-11) Review fixes: the collator checks placeholder tokens against image features (Qwen3.5 from
   `image_grid_thw` and the processor's merge size, Gemma 4 from `num_soft_tokens_per_image`); image datasets accept
   LoRA updates only; the multimodal tests run for Qwen3.5 and Gemma 4 (19 passed on CPU), train through
@@ -62,7 +62,16 @@ audio are out of scope. They are listed under "Follow-up work" in `Outcomes & Re
   175, execution-pack 56, runtime 51, multimodal train 26 (CPU, both families).
 - [ ] FCH replication package (claims-benchmark): built dataset from `carbonteq/fch-cms1500-cms1450-sft-priv`,
   Posttrain built-in `train.sft` with FCH's `qwen3.5-0.8b-vision-sft` settings, for the RTX PRO 6000 when free.
-- [ ] Republish the supervised job-kind image so `posttrain-release check` passes again (release step, not run).
+- [x] (2026-12-14) Moved torchvision in the supervised job-kind image to its own change
+  (branch `feat/supervised-image-torchvision`), so this one leaves every published image current:
+  `posttrain-release check` passes and `images plan` reuses all seven images. Until that change is released, image SFT
+  on the supervised image stops with an error that names torchvision.
+- [x] (2026-12-14) A runtime test packs two image datasets with the real packager, then verifies and loads them through
+  the worker's own seat resolver, using only the job manifest JSON and the package directory.
+- [ ] Extended GPU qualification: images read from a materialized dataset's `assets/`, an in-job `asset_root`
+  validation set, two-image examples scored in order against swapped, and one over-long example dropped. `train()` and
+  `score()` ran on CPU with a tiny Qwen3.5. r3 (2026-12-14) did not start: `pop-os.lan` was unreachable. Submit r4 when it
+  is back.
 - [x] (2026-12-11 09:40Z) Milestone 6: GPU qualification `multimodal-sft-qualification-r2` on `pop-os.lan` (RTX 3070
   Ti, 8 GB) passed all six acceptance checks (see Artifacts and Notes). r1 trained correctly but its script looked for
   the adapter in the wrong folder; r2 is the same run with that fixed.
@@ -220,6 +229,18 @@ audio are out of scope. They are listed under "Follow-up work" in `Outcomes & Re
   message, and predicting those tokens teaches the model nothing. Building pixel tensors per batch keeps host memory
   proportional to the batch instead of the dataset.
   Date/Author: 2026-12-11, plan author.
+
+- Decision: ship torchvision in the supervised image as a separate change.
+  Rationale: a job-kind lock that differs from its published image makes every `job pack` from that checkout fail, for
+  text jobs too, and republishing is a release step that needs the workstation builder. Nothing else here depends on
+  it; `load_processor` names the missing package in the meantime.
+  Date/Author: 2026-12-14, plan author.
+
+- Decision: no full FCH replication before merging.
+  Rationale: it would measure whether two trainers reach the same claims accuracy, which is a recipe question. The
+  extended qualification and the packager-to-runtime test cover this change's own risks. Gemma 4 is tested on CPU with
+  tiny models only, and memory on long multi-page inputs is not measured.
+  Date/Author: 2026-12-14, plan author.
 
 - Decision: a multimodal example longer than `max_length` is an error, not a truncation.
   Rationale: the current SFT path cuts every sequence at `max_length`. Cutting through an image's placeholder tokens
