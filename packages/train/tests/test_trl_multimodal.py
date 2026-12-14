@@ -103,6 +103,18 @@ def test_run_sft_refuses_unsupported_image_training_before_loading_anything(
         )
 
 
+def test_a_job_image_without_the_processor_dependencies_is_named() -> None:
+    from posttrain.train.backends.trl.common import load_processor
+
+    class AutoProcessor:
+        @staticmethod
+        def from_pretrained(*_args: Any, **_kwargs: Any) -> Any:
+            raise ImportError("Qwen3VLVideoProcessor requires the Torchvision library")
+
+    with pytest.raises(RuntimeError, match="Qwen3.5 and Gemma 4 need torchvision"):
+        load_processor(QWEN_35_08B, {"AutoProcessor": AutoProcessor})
+
+
 def _shrink_qwen(transformers: Any, config: Any) -> Any:
     text, vision = config.text_config, config.vision_config
     text.num_hidden_layers, text.layer_types = 2, ["linear_attention", "full_attention"]

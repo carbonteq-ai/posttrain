@@ -242,11 +242,17 @@ def load_tokenizer(model: ModelVariant, imports: dict[str, Any]) -> Any:
 def load_processor(model: ModelVariant, imports: dict[str, Any]) -> Any:
     """Load the model's image processor at the variant's pinned revision."""
 
-    return imports["AutoProcessor"].from_pretrained(
-        model.base.repo_id,
-        revision=model.base.revision,
-        trust_remote_code=model.provenance.get("trust_remote_code") is True,
-    )
+    try:
+        return imports["AutoProcessor"].from_pretrained(
+            model.base.repo_id,
+            revision=model.base.revision,
+            trust_remote_code=model.provenance.get("trust_remote_code") is True,
+        )
+    except ImportError as error:
+        raise RuntimeError(
+            f"training on images needs the image processor of {model.base.repo_id}, and this environment lacks a "
+            "package it imports (Qwen3.5 and Gemma 4 need torchvision); use a job image that carries it"
+        ) from error
 
 
 def load_trainable_model(

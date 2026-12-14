@@ -43,7 +43,6 @@ Series overviews: [v0.4 release notes](docs/releases/v0.4.md) and
 - `train.sft` refuses an image dataset for a model without image capability or with a QLoRA or full update, and
   `train.dpo` refuses preference
   examples with images, instead of silently training on the text.
-- The supervised job-kind image gains torchvision, which the Qwen3.5 and Gemma 4 processors need.
 
 ## 0.5.1 - 2026-12-11
 
