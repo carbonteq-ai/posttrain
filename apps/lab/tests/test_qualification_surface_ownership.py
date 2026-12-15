@@ -71,6 +71,7 @@ def test_every_temporary_script_and_lab_dependent_fixture_has_one_owner_and_exit
         "test-nanbeige-inference-matrix",
         "validate-context-preflight",
         "qwen35-gdn-kernels",
+        "multimodal-sft-qualification",
     }
     assert len({surface["path"] for surface in surfaces}) == len(surfaces)
 

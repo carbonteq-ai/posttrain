@@ -253,6 +253,12 @@ class DatasetPackageLock:
     builder_target: str | None = None
     code_snapshot_digest: str | None = None
     dependency_lock_digest: str | None = None
+    # Image datasets: the content-addressed asset directory beside the data, and the digest of its sorted file list
+    # (``posttrain.data.asset_list_digest``). Absent for text datasets, whose packages stay unchanged.
+    assets_path: str | None = None
+    assets_digest: str | None = None
+    assets_count: int | None = None
+    assets_bytes: int | None = None
 
     def __post_init__(self) -> None:
         if not _IDENTITY.fullmatch(self.seat_name):
@@ -281,6 +287,14 @@ class DatasetPackageLock:
             _digest(self.code_snapshot_digest, "dataset code snapshot")
         if self.dependency_lock_digest is not None:
             _digest(self.dependency_lock_digest, "dataset dependency lock")
+        asset_fields = (self.assets_path, self.assets_digest, self.assets_count, self.assets_bytes)
+        if any(value is not None for value in asset_fields):
+            if any(value is None for value in asset_fields):
+                raise ContractError("dataset asset path, digest, count and size must be recorded together")
+            _relative_path(cast(str, self.assets_path), "dataset asset path")
+            _digest(cast(str, self.assets_digest), "dataset asset list")
+            if cast(int, self.assets_count) < 1 or cast(int, self.assets_bytes) < 1:
+                raise ContractError("dataset asset count and size must be positive")
 
     def to_payload(self) -> dict[str, JsonValue]:
         return {
@@ -300,6 +314,16 @@ class DatasetPackageLock:
             "builder_target": self.builder_target,
             "code_snapshot_digest": self.code_snapshot_digest,
             "dependency_lock_digest": self.dependency_lock_digest,
+            **(
+                {
+                    "assets_path": self.assets_path,
+                    "assets_digest": self.assets_digest,
+                    "assets_count": self.assets_count,
+                    "assets_bytes": self.assets_bytes,
+                }
+                if self.assets_path is not None
+                else {}
+            ),
         }
 
 
@@ -859,6 +883,16 @@ def _dataset_lock(value: object) -> DatasetPackageLock:
     builder_target = value.get("builder_target")
     code_snapshot_digest = value.get("code_snapshot_digest")
     dependency_lock_digest = value.get("dependency_lock_digest")
+    assets_path = value.get("assets_path")
+    assets_digest = value.get("assets_digest")
+    assets_count = value.get("assets_count")
+    assets_bytes = value.get("assets_bytes")
+    for text, label in ((assets_path, "dataset asset path"), (assets_digest, "dataset asset digest")):
+        if text is not None and not isinstance(text, str):
+            raise TypeError(label)
+    for number, label in ((assets_count, "dataset asset count"), (assets_bytes, "dataset asset size")):
+        if number is not None and (not isinstance(number, int) or isinstance(number, bool)):
+            raise TypeError(label)
     if kind not in {"supervised", "preference"}:
         raise TypeError("dataset kind")
     if not isinstance(schema_version, int) or isinstance(schema_version, bool):
@@ -899,6 +933,10 @@ def _dataset_lock(value: object) -> DatasetPackageLock:
         builder_target=builder_target,
         code_snapshot_digest=code_snapshot_digest,
         dependency_lock_digest=dependency_lock_digest,
+        assets_path=cast(str | None, assets_path),
+        assets_digest=cast(str | None, assets_digest),
+        assets_count=cast(int | None, assets_count),
+        assets_bytes=cast(int | None, assets_bytes),
     )
 
 
