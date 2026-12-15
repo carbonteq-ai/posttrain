@@ -393,6 +393,11 @@ gh pr checks <n>
 
    A different trust bundle changes the image inputs and the candidate rebuilds.
    Check free disk before a local build; the build cache is tens of gigabytes.
+   To rebuild only the images whose committed inputs changed without a local
+   build, dispatch Build manual runtime-image candidate from the branch with
+   `dependency_channel=committed`. It builds the branch's locks as they are,
+   refuses locks that differ from `uv.lock`, and uploads the regenerated
+   `published.toml` for you to commit.
    The candidate workflow can still build when a local build is not possible. It
    publishes to the registry projects
    actual jobs pull from (`registry.lan/carbonteq`). Posttrain does not use GHCR
