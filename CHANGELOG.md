@@ -45,6 +45,11 @@ Series overviews: [v0.4 release notes](docs/releases/v0.4.md) and
   examples with images, instead of silently training on the text.
 - The supervised job-kind image gains torchvision, which the Qwen3.5 and Gemma 4 processors need.
 
+### Fixed
+
+- TRL `train.distill` rollouts: the policy gateway passed `num_generations`, which GRPO's trainer takes since TRL 1.20
+  but `IWOPDTrainer` does not, so every on-policy distillation job on 0.5.0 and 0.5.1 failed on its first rollout.
+
 ## 0.5.1 - 2026-12-11
 
 Agentic RL correctness. Two Posttrain GRPO runs from a trained adapter had silently
