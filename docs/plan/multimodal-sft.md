@@ -68,10 +68,10 @@ audio are out of scope. They are listed under "Follow-up work" in `Outcomes & Re
   on the supervised image stops with an error that names torchvision.
 - [x] (2026-12-14) A runtime test packs two image datasets with the real packager, then verifies and loads them through
   the worker's own seat resolver, using only the job manifest JSON and the package directory.
-- [ ] Extended GPU qualification: images read from a materialized dataset's `assets/`, an in-job `asset_root`
-  validation set, two-image examples scored in order against swapped, and one over-long example dropped. `train()` and
-  `score()` ran on CPU with a tiny Qwen3.5. r3 (2026-12-14) did not start: `pop-os.lan` was unreachable. Submit r4 when it
-  is back.
+- [x] (2026-12-15 06:16Z) Extended GPU qualification `multimodal-sft-qualification-r4` passed all nine acceptance checks
+  on `carbonteq-ai-workstation.lan` (RTX PRO 6000): images read from a materialized dataset's `assets/`, an in-job
+  `asset_root` validation set, two-image examples scored in order against swapped, and one over-long example dropped.
+  r3 never started because `pop-os.lan` was unreachable.
 - [x] (2026-12-11 09:40Z) Milestone 6: GPU qualification `multimodal-sft-qualification-r2` on `pop-os.lan` (RTX 3070
   Ti, 8 GB) passed all six acceptance checks (see Artifacts and Notes). r1 trained correctly but its script looked for
   the adapter in the wrong folder; r2 is the same run with that fixed.
@@ -519,6 +519,19 @@ renderings), 40 steps of batch 4 in 68 s. Held out: 3 pairs never seen in traini
 The held-out pairs (red square, green triangle, yellow circle) never appeared together in training, so naming both
 colour and shape from the image is the only way to score; with a blank image the trained adapter scores no better
 than the base model.
+
+Extended qualification, run `multimodal-sft-qualification-r4`, 2026-12-15, `carbonteq-ai-workstation.lan` (RTX PRO 6000),
+same image, this branch at `bed067ab`. 72 kept training examples (48 with one image, 24 with two) plus one over-long
+example, 60 steps of batch 4 in 51 s; validation on 20 held-out examples (12 with one image, 8 with two).
+
+    training loss                 first five steps 0.358 mean -> last five 1.4e-05
+    validation loss               1.100 before training -> 4.2e-05
+    train/data/images             96 of 96 images in kept examples
+    train/data/dropped_examples   1, and the event names rows/000072, the over-long example
+    adapter                       372 tensors, 0 vision-tower tensors, reloads with load_peft_adapter
+    held-out answer log-prob      true image -0.0005, blank image -13.84, base model with true image -10.83
+    held-out two-image log-prob   images in order -0.0003, images swapped -22.42
+    vLLM 0.35                     12 of 12 correct with images, 0 of 12 with blank images; language_model_only loads
 
 Evidence from the audit that motivated this plan, 2026-12-11, `main` at `42ba1d90`:
 

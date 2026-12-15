@@ -1,4 +1,4 @@
-# Image-and-text SFT qualification (docs/plan/multimodal-sft.md, Milestone 6) on an 8 GB GPU.
+# Image-and-text SFT qualification (docs/plan/multimodal-sft.md, Milestone 6).
 # Runs the framework source from this checkout inside the published online-RL TRL job-kind image, which already
 # carries torch, the TRL and renderers forks, torchvision and vLLM. The supervised job-kind image has no torchvision
 # yet, so the qualification does not depend on it.
@@ -20,7 +20,7 @@ files:
   - ./multimodal_sft_qualification.py:/opt/posttrain/qualification/multimodal_sft_qualification.py
 
 instances:
-  - hostname: pop-os.lan
+  - hostname: carbonteq-ai-workstation.lan
 
 resources:
   gpu:
