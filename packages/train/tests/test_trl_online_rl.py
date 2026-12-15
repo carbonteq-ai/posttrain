@@ -647,3 +647,61 @@ def test_policy_generator_matches_the_pinned_trl_single_turn_contract() -> None:
     parameters = inspect.signature(trl.GRPOTrainer._generate_single_turn).parameters
     assert list(parameters)[:5] == ["self", "prompt_ids", "images", "multimodal_fields", "num_generations"]
     assert "return_generation_logprobs" in parameters
+
+
+def _generate_one_turn(trainer, monkeypatch):
+    monkeypatch.setattr("posttrain.train.backends.trl.online_rl.create_renderer", lambda *args: FakeRenderer())
+    profile = replace(QWEN35_GRPO_SMOKE, max_completion_length=2)
+    request = PolicyTurnRequest(
+        messages=({"role": "user", "content": "hello"},),
+        sampling=PolicySampling(max_tokens=2, temperature=0.7, top_p=0.9),
+    )
+    return asyncio.run(TrlPolicyGenerator(trainer, object(), QWEN_35_2B, profile, _training()).generate(request))
+
+
+def test_policy_generator_samples_from_a_trainer_without_num_generations(monkeypatch) -> None:
+    class DistillationTrainer(FakeTrainer):
+        def _generate_single_turn(self, prompt_ids, images=None, multimodal_fields=None):
+            return super()._generate_single_turn(prompt_ids, images, multimodal_fields, 1)[:2]
+
+    result = _generate_one_turn(DistillationTrainer(), monkeypatch)
+
+    assert result.completion_ids == (3, 4)
+    assert result.completion_logprobs == (-0.1, -0.2)
+
+
+def test_policy_generator_drives_the_pinned_iw_opd_trainer(monkeypatch) -> None:
+    """Runs IWOPDTrainer's own method, so a signature change in the fork fails here."""
+    iw_opd = pytest.importorskip("trl.experimental.iw_opd")
+
+    class Engine:
+        last_generation_metrics: dict[str, float] = {}
+
+        def __init__(self) -> None:
+            self.syncs = 0
+
+        def sync_weights(self) -> None:
+            self.syncs += 1
+
+        def generate(self, *, prompts, images, num_generations):
+            assert (prompts, images, num_generations) == ([[1, 2]], None, 1)
+            return None, [[3, 4]], [[[-0.1], [-0.2]]], None, None
+
+    class DistillationTrainer(FakeTrainer):
+        _generate_single_turn = iw_opd.IWOPDTrainer._generate_single_turn
+        use_vllm = True
+        vllm_sync_frequency = 1
+        _last_vllm_sync_step = -1
+        state = SimpleNamespace(global_step=0)
+        model = SimpleNamespace(training=True)
+        _metrics = {"train": {}}
+
+        def __init__(self) -> None:
+            self.vllm_generation = Engine()
+
+    trainer = DistillationTrainer()
+    result = _generate_one_turn(trainer, monkeypatch)
+
+    assert result.completion_ids == (3, 4)
+    assert result.completion_logprobs == (-0.1, -0.2)
+    assert trainer.vllm_generation.syncs == 1
