@@ -19,6 +19,7 @@ on:
         options:
           - dev
           - stable
+          - committed
 
 permissions:
   contents: read
@@ -63,7 +64,7 @@ jobs:
           candidate = 'url = "https://pypi.lan/carbonteq/dev/+simple/"'
           assert source.count(stable) == 1, "candidate index source must be unambiguous"
           channel = os.environ["DEPENDENCY_CHANNEL"]
-          assert channel in {"dev", "stable"}
+          assert channel in {"dev", "stable", "committed"}
           if channel == "dev":
               source = source.replace(stable, candidate)
           path.write_text(source, encoding="utf-8")
@@ -76,6 +77,13 @@ jobs:
           # entire workspace needlessly builds the pinned vLLM source on this
           # CPU-only runner and fails without CUDA_HOME.
           uv sync --package posttrain-release --frozen --python 3.13
+          # Build exactly the reviewed locks: prove they match uv.lock, change nothing.
+          if [ "${DEPENDENCY_CHANNEL}" = committed ]; then
+            uv run --no-sync posttrain-release lock-runtime-dependencies
+            git diff --exit-code
+            uv run --no-sync posttrain-release check --allow-pending-runtime-lock
+            exit 0
+          fi
           # The authored profile retains stable consumer pins. This disposable
           # candidate checkout must instead constrain images to the same
           # immutable dev receipts as its freshly resolved lock.

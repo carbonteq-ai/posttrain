@@ -1289,6 +1289,8 @@ def test_retained_fork_candidates_use_development_before_server_side_promotion()
     assert "DEPENDENCY_CHANNEL: ${{ inputs.dependency_channel }}" in runtime_candidate
     assert "- dev" in runtime_candidate
     assert "- stable" in runtime_candidate
+    assert "- committed" in runtime_candidate
+    assert "git diff --exit-code" in runtime_candidate
     assert "candidate index source must be unambiguous" in runtime_candidate
     assert "uv lock --upgrade-package" not in runtime_candidate
     assert "The pushed branch's uv.lock is the candidate authority" in runtime_candidate
