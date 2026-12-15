@@ -1,5 +1,22 @@
 # Verifiers (library)
 
+> **Selected for 0.5.0 (published):** `0.3.2.dev111`, tag
+> [`carbonteq-v0.3.2.dev111`](https://github.com/carbonteq-ai/verifiers/releases/tag/carbonteq-v0.3.2.dev111), commit
+> `b735637e3b32ab4d6ca0c3b8a4f6729682ce4ce7`; wheel SHA-256
+> `ef2b9b1ba63aada8de2783a760f1dd3bccc18ecbfd5a8c4c28be3c5c69f5094c`, sdist
+> `4862c46e5d3a603b2ba044d48a3432849127eb5bb56783a94ab6178ea4ff2517`. Over dev110 (`a534e62c`: `mcp==2.2.0`, which
+> vLLM v0.35 requires, and tool exceptions re-raised as `ToolError` so the model still sees their text, a backport of
+> upstream `6b0356e1`) it pins the bundled Null/Bash chat program to `openai>=2.54,<3`; unbounded, openai 3.x
+> rejected the program's `httpx.Timeout` before the first model call. `packages/{data,eval,train}`, the job-kind
+> profiles, the veRL backend project and `general_smoke.py` select it.
+
+The environment packages select dev111 from
+`verifiers-environments@494b91221820627742dbc5d5afef757b1529dd86` (automationbench-v1 0.5.2, gsm8k-v1 0.3.3, the
+others 0.1.3). Over `d430dd87` it selects Verifiers dev111 (mcp 2.0 to 2.2) and widens `datasets` to `<6`, since 0.5.0 locks datasets 5.2.0 and the old `<5` cap made gsm8k-v1 unresolvable in the veRL kind image. The framework
+catalog, CLI scaffold, `general_smoke.py`, release constraints and CI move to it, and the lab qualification catalogs
+(algorithm, gemma4, starter, precision) move from `11f4d712` to it, so their environments no longer select Verifiers
+`e6a3d9bb` alongside the framework's `b735637e`.
+
 Local Trello label inventory repair (2026-10-05): candidate read capture accepts
 audited acknowledged label mutations without manufacturing read facts.39related
 regressions pass including missing-ACK abstention; exact public task adoption

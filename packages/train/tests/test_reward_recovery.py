@@ -96,6 +96,18 @@ def test_goal_credit_off_and_unselected_turn_outcomes_preserve_the_recovery_dige
     legacy.pop("goal_credit")
     legacy.pop("goal_credit_scale")
     legacy.pop("anchor_fallback")
+    # Shared episode reward fields and the policy ratio postdate these checkpoints.
+    legacy.pop("outcome_reward")
+    legacy.pop("length_bonus")
+    legacy.pop("policy_ratio")
+    legacy.pop("refill_groups")
+    legacy.pop("turn_anchor")
+    legacy.pop("turn_advantage")
+    legacy.pop("potential_gamma")
+    legacy.pop("potential_alpha")
+    legacy.pop("potential_beta")
+    legacy.pop("potential_prior_strength")
+    legacy.pop("harm_turn_credit")
     legacy.pop("policy_updates")
     legacy["loop"].pop("max_steps")
     legacy.pop("kl_reference") if legacy.get("kl_reference") == "start" else None

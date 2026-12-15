@@ -19,6 +19,7 @@ def episode_key(version="0"):
 
 @pytest.mark.asyncio
 async def test_drains_requests_gates_next_turn_and_preserves_session_policy_span():
+    pytest.importorskip("aiohttp", reason="the gateway server needs aiohttp from the trl-vllm extra")
     from aiohttp import ClientSession, web
 
     entered = asyncio.Queue()
@@ -93,6 +94,7 @@ async def test_drains_requests_gates_next_turn_and_preserves_session_policy_span
 
 @pytest.mark.asyncio
 async def test_shared_upstream_failure_poisoning_is_not_a_low_reward():
+    pytest.importorskip("aiohttp", reason="the gateway server needs aiohttp from the trl-vllm extra")
     from aiohttp import ClientSession, web
 
     async def fail(_request):
@@ -128,6 +130,7 @@ async def test_shared_upstream_failure_poisoning_is_not_a_low_reward():
 
 @pytest.mark.asyncio
 async def test_shutdown_requires_upstream_abort_acknowledgement_and_still_cleans_up():
+    pytest.importorskip("aiohttp", reason="the gateway server needs aiohttp from the trl-vllm extra")
     from aiohttp import ClientSession, web
 
     entered = asyncio.Event()

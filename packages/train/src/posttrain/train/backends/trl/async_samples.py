@@ -92,9 +92,8 @@ def project_async_group(
         raise InvalidAsyncSampleGroup("all siblings in an async group must use the same behavior policy version")
 
     try:
-        from trl.experimental.async_grpo.async_rollout_worker import (  # pyright: ignore[reportMissingImports]
-            RolloutSample,
-        )
+        import numpy as np
+        from trl.trainer.async_grpo_trainer import RolloutSample  # pyright: ignore[reportMissingImports]
     except ImportError as exc:  # pragma: no cover - detached planning catches this before execution
         raise RuntimeError("the selected TRL distribution does not provide native async rollout samples") from exc
 
@@ -116,9 +115,15 @@ def project_async_group(
             RolloutSample(
                 prompt=[dict(message) for message in record.prompt_messages],
                 completion=[dict(message) for message in record.completion_messages],
-                input_ids=input_ids,
-                completion_mask=completion_mask,
-                old_log_probs=old_log_probs,
+                input_ids=np.asarray(input_ids, dtype=np.int64),
+                completion_mask=np.asarray(completion_mask, dtype=np.int64),
+                old_log_probs=np.asarray(old_log_probs, dtype=np.float32),
+                # Verifiers rollouts carry no sampler candidate sets or top-k
+                # log-probs: empty sets and zero-width arrays, as TRL's own
+                # rollouts have without truncation or requested log-probs.
+                sampling_mask=[[] for _ in input_ids],
+                sampler_ids=np.empty((len(input_ids), 0), dtype=np.int64),
+                sampler_log_probs=np.empty((len(input_ids), 0), dtype=np.float32),
                 advantage=float(advantage),
                 model_version=policy_version,
                 group_id=group_id,

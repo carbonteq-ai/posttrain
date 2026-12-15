@@ -1,6 +1,60 @@
 # veRL training backend
 
-## 0.9.0.post9 (selected)
+## 0.10.0.post1 (selected)
+
+Tag `carbonteq-v0.10.0.post1` (release commit
+`0ddcbdf209ec54e49ca32b0d800f508c567fba6a`, branch
+`codex/verl-0.10.0-vllm035`, asset receipt `b4404da2`) is upstream veRL
+release `v0.10.0` (`769b3e60`) merged into the post9 line with every CarbonTeq
+delta retained, then ported to the Posttrain 0.5.0 runtime: torch
+2.14.0+cu130, transformers 5.25.1 and CarbonTeq vLLM `carbonteq-v0.35.0.post1`
+(`e7fc2e7b`, Model Runner V2 only). Conflicts keep upstream's code where it
+supersedes ours and ours where upstream has no equivalent; the fork ledger
+lists each decision. Upstream removed the V0 trainer; Posttrain only uses V1.
+Wheel SHA-256
+`c4fa354a3db49ad6ea44c2edbffc52117085a8a857615956b19e94498030f4a3`, sdist
+SHA-256 `768829cf3c4f9f207a591f7240b82cb2d1a14fa432a84542217fe5d5b112b302`.
+Published: GitHub pre-release
+<https://github.com/carbonteq-ai/verl/releases/tag/carbonteq-v0.10.0.post1>.
+
+Behavior changes that matter to Posttrain:
+
+- veRL 0.10 turns `actor_rollout_ref.model.use_fused_kernels` on by default.
+  Posttrain now pins it to `False`, keeping the unfused scoring path its
+  precision profiles qualify.
+- `algorithm.filter_groups.metric` defaults to `reward` upstream; Posttrain
+  always sets the metric explicitly.
+- FSDP QAT moved out of `FSDPEngineConfig` upstream, so the LoRA FP32-compute
+  QAT guard is gone.
+
+Validation: 2,637 fork CPU tests pass (the rest are environmental and fail
+identically on pristine v0.10.0); all 334 Posttrain veRL adapter, parity and
+update tests pass against the release; the packed Qwen3.5 forward GPU
+regression passes on the RTX 3070 Ti and the RTX PRO 6000; a two-step
+Qwen3.5-0.8B LoRA GRPO run (FSDP2, SDPA, vLLM rollout, adapter sync, step-2
+checkpoint) completes on the RTX PRO 6000 with pg_loss -0.163/-0.137,
+grad_norm 2.81/2.85 and actor-rollout probability correlation
+0.99971/0.99956.
+
+Published kind image `online-rl-verl-py313`
+(`sha256:dab82a532cc5a37303b8a43a795ca403e3b150d4b549baabfa012bbbc9200428`):
+the release gate passes with its real Docker/Bake import smoke. In-image
+qualification (2026-12-09, run `b0f4db15-ac82-4c01-ae7e-def5b7a4f4e8`,
+local Docker on the RTX 3070 Ti 8 GB, Posttrain `075a80d9`) completed the
+bounded two-step Qwen3.5-0.8B LoRA GRPO job on GSM8K through `posttrain job
+run`: vLLM 0.35 engine start, adapter weight sync, rollouts, two updates and
+published summary, retention and model artifacts. Policy loss -0.113/-0.023,
+grad norm 2.14/0.10, entropy 0.67/0.48, clip fraction 0/0, reward mean
+0.25/0.25. The run view flags incomplete rollout-policy correction evidence
+and completion truncation above the five-percent promotion guard (384-token
+completions), so it qualifies the runtime, not learning. It uses
+`training/qwen3.5-0.8b-verl-grpo-capsule-lora-8gb@2`: the 24 GB `@6` binding
+with a 256 MB weight-sync bucket (the 2 GiB default ran out of memory) and
+FSDP parameter and optimizer offload (`@1` ran out of memory in the actor
+backward). The 24 GB-plus `@6` run on the RTX PRO 6000 is still open: its
+first attempt failed at vLLM engine start while another job held the GPU.
+
+## 0.9.0.post9 (previous)
 
 Tag `carbonteq-v0.9.0.post9` (release commit
 `8e513f3bf3bfccb4c413846b5eb184e0b42ea9d8`, branch

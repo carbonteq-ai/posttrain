@@ -486,8 +486,8 @@ def resolved_policy_trainer_type(
                 raise InvalidPolicyUpdate(
                     "resolved native dataloader requires one payload per batch and retained columns"
                 )
-            if self.use_liger_kernel:
-                raise InvalidPolicyUpdate("resolved native loss does not support the Liger compute-loss bypass")
+            # TRL 1.20 has no Liger compute-loss bypass: use_liger_kernel only swaps
+            # layer kernels and keeps the fused LM head this loss relies on.
             if self.accelerator.num_processes != 1:
                 raise InvalidPolicyUpdate("resolved native distributed execution has not been qualified")
             if self.args.save_only_model or self.args.ignore_data_skip:

@@ -494,7 +494,7 @@ InferenceBinding      inference/qwen-2b-awq-vllm-screen@1
   purpose             [screen, eval]
 ```
 
-### Training settings (`SFTSettings`, `DPOSettings`, `GRPOSettings`, `OnPolicyDistillationSettings`)
+### Training settings (`SFTSettings`, `DPOSettings`, `GRPOSettings`, `OnPolicyDistillationSettings`, `SelfDistillationSettings`)
 
 Owned by `posttrain.train`. **Algorithm + learning schedule only** — not vLLM
 topology, not mandatory QLoRA.
@@ -523,6 +523,33 @@ token-level aggregation, asymmetric clipping, bounded retained-group dynamic
 sampling, truncation handling, and optional soft-overlong shaping. Run evidence
 records these settings explicitly. Backend adapters reject unsupported
 semantics rather than approximating DAPO with another objective.
+
+`GRPOSettings.outcome_reward` optionally replaces the environment scalar with a
+weighted sum of named reward components, and `GRPOSettings.length_bonus`
+optionally adds a fixed step bonus to the shortest attempt in each prompt group
+among the attempts whose components satisfy the declared eligibility bounds
+(for example a safe success), together with any eligible attempt within a
+relative margin of it. The bonus applies after the per-attempt shaping above and
+before group advantages; it is never given when fewer than `min_eligible`
+attempts are eligible or when every eligible attempt would receive it, and it
+requires `advantage_scaling` `batch` or `none`. Both read their components from
+a `RewardProjection` bound through the standard definition
+`train/grpo-projected@1`, which is `train.grpo` with one additional
+`reward_projection` seat, so the environment still owns what each component
+means and the settings own only weights and bounds. The TRL backend implements
+them; other backends reject them.
+
+An outcome term may carry a gate of component bounds: the term counts only when
+every bound admits the attempt (for example partial credit only when the harm
+count is zero). `GRPOSettings.min_group_spread` gives every attempt of a prompt
+group advantage 0 when the group's shaped rewards span less than the threshold.
+For the `grpo` objective without `policy_updates`, projected rewards and the
+spread rule are Posttrain semantics, so Posttrain builds the group advantages
+(reward minus group mean, optionally divided by the group or population standard
+deviation, exactly as the trainer would) and hands them to the trainer as
+precomputed token advantages. `SAMPOSettings` accepts the same `outcome_reward`
+and `length_bonus`, bound through `train/sampo-turns@1`, so SAMPO's hierarchical
+advantages rank the same shaped episode reward GRPO centres.
 
 `GRPOSettings.adaptive_curriculum` optionally selects rollout exposure before
 the algorithm update. Its original quota policy contains `class_field`,
@@ -555,6 +582,13 @@ Resolved runtime evidence reports `adaptive_curriculum_sampling_mode` as
 algorithm capability rather than exposed as another tuning parameter.
 The run records curriculum allocation separately from OLMo 3 or DAPO
 post-generation group selection.
+
+`SAMPOSettings.policy_ratio` selects the loss ratio: `sequence` (default) is
+SAMPO's sequence-level ratio; `token` keeps the hierarchical episode and
+anchor-state turn advantages with a per-token ratio and clip, which is GiGPO's
+objective. `SAMPOSettings.refill_groups` (default true) is the VORTEX refill
+below; false trains every generated prompt group, as GRPO does, and reserves no
+extra candidate prompts.
 
 `SAMPOSettings` belongs to the separate `train.sampo` operation. It owns the
 discount factor, turn-advantage weight, sequence clipping bounds, reward
@@ -819,6 +853,7 @@ train.dpo      →  posttrain.train.dpo
 train.grpo     →  posttrain.train.grpo
 train.sampo    →  posttrain.train.sampo
 train.distill  →  posttrain.train.distill
+train.self_distill → posttrain.train.self_distill
 model.transform→  posttrain.train.transform   # or dedicated owner when split
 ```
 
@@ -882,6 +917,15 @@ OnPolicyDistillationRequest
   rollout_inference: InferenceBinding      # current-student generation
   teacher_inference: InferenceBinding      # exact-token teacher scoring
   quantization: QuantizationPlan | None    # when student update requires it
+
+# train.self_distill
+SelfDistillationRequest
+  policy: ModelVariant
+  environment: EnvironmentBinding          # multi-turn Verifiers interaction
+  settings: SelfDistillationSettings       # rounds, teacher (ema | start), teacher_context provider, loss tokens
+  training: TrainingBinding                # LoRA/QLoRA update + train target
+  inference: InferenceBinding              # current-policy rollouts (purpose rollout)
+  quantization: QuantizationPlan | None
 ```
 
 `ServeBenchmarkRequest` does not accept a project-requirements seat. The
@@ -904,6 +948,24 @@ requires multi-turn rollout evidence. Every optimized trajectory identifies its
 sampled assistant turns by token span and stable preceding user/tool observation
 key. Missing intermediate rewards use the explicit sparse-reward convention:
 zero before the final turn and the trajectory reward on the final turn.
+
+`train.self_distill` accepts only fresh, consume-once multi-turn trajectories
+generated by the current policy, kept as exact token chains (prompt, sampled
+actions with their sampling log-probabilities, rendered environment context
+with the messages it rendered). It has no teacher model or teacher-scoring
+seat: the teacher is an EMA or start-adapter copy of the policy's LoRA adapter.
+The `teacher_context` provider is a selection inside the settings (`none`,
+`outcome`, or a project `package.module:callable`), so task feedback stays in
+the project or environment. A provider is called with one
+`SelfDistillationEpisode` (episode and prompt-group ids, reward, truncation,
+exact token chain with each action's decoded text, final text, and `native_trace`: the rollout's unchanged
+native `TraceObservation`), every episode of its prompt group in the round, and
+the settings; it returns a `TeacherView` or `None` to exclude the episode.
+`SelfDistillationSettings.untrained_call_parameters` names tool-call parameters
+whose values are not trained. The first backend is the CarbonTeq TRL fork's
+`MultiTurnSDPOTrainer` with colocated vLLM LoRA hot-swap; its recovery
+checkpoint holds the student, teacher (and anchor) adapters, optimizer and RNG
+state.
 
 `train.distill` accepts only fresh, consume-once trajectories generated by the
 current student through the bound Verifiers environment. The rollout binding
@@ -1003,6 +1065,7 @@ posttrain.train
   grpo(ctx, GRPORequest) -> TrainResult
   sampo(ctx, SAMPORequest) -> TrainResult
   distill(ctx, OnPolicyDistillationRequest) -> TrainResult
+  self_distill(ctx, SelfDistillationRequest) -> TrainResult
   transform(ctx, TransformRequest) -> ModelVariant   # weight-quant / merge / …
 ```
 

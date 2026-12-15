@@ -11,7 +11,16 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from posttrain.common import ContractError
-from posttrain.data import DatasetLoadPlan, DatasetMaterialization, materialize_dataset
+from posttrain.data import (
+    ASSET_DIRECTORY,
+    AssetRecord,
+    DatasetLoadPlan,
+    DatasetMaterialization,
+    asset_list_digest,
+    file_sha256,
+    materialize_dataset,
+    read_manifest_assets,
+)
 from posttrain.execution import DatasetPackageLock
 
 from .contracts import DatasetPackRequest
@@ -96,6 +105,7 @@ class ImmutableDatasetPackager:
             shutil.copyfile(materialized.manifest_path, manifest_path)
             _verify_copy(data_path, materialized.content_sha256)
             manifest = _read_manifest(manifest_path)
+            assets = _copy_assets(manifest, materialized.path.parent, destination)
             locks.append(
                 DatasetPackageLock(
                     seat_name=request.seat_name,
@@ -120,6 +130,10 @@ class ImmutableDatasetPackager:
                     dependency_lock_digest=_optional_digest(
                         manifest.get("dependency_lock_digest"), "dataset dependency lock digest"
                     ),
+                    assets_path=(relative_root / ASSET_DIRECTORY).as_posix() if assets else None,
+                    assets_digest=asset_list_digest(assets) if assets else None,
+                    assets_count=len(assets) if assets else None,
+                    assets_bytes=sum(record.size for record in assets) if assets else None,
                 )
             )
         return MaterializedDatasetPackages(output_root, tuple(locks))
@@ -210,3 +224,26 @@ def _dataset_slug(request: DatasetPackRequest) -> str:
         (request.seat_name + "\0" + request.selection.id + "\0" + request.selection.revision).encode()
     ).hexdigest()[:16]
     return f"{seat}-{identity}"
+
+
+def _copy_assets(manifest: dict[str, object], source_root: Path, destination: Path) -> tuple[AssetRecord, ...]:
+    """Copy an image dataset's content-addressed assets, verifying every copied byte against its name."""
+
+    try:
+        records = read_manifest_assets(manifest)
+    except ContractError as error:
+        raise ContractError(f"materialized dataset manifest has invalid assets: {error}") from error
+    if not records:
+        return ()
+    source = source_root / ASSET_DIRECTORY
+    target = destination / ASSET_DIRECTORY
+    target.mkdir()
+    for record in records:
+        origin = source / record.sha256
+        if origin.is_symlink() or not origin.is_file():
+            raise ContractError(f"materialized dataset asset is missing: {record.sha256}")
+        copied = target / record.sha256
+        shutil.copyfile(origin, copied)
+        if copied.stat().st_size != record.size or file_sha256(copied) != record.sha256:
+            raise ContractError(f"copied dataset asset differs from its digest: {record.sha256}")
+    return records

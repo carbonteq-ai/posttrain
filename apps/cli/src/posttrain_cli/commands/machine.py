@@ -6,9 +6,9 @@ import sys
 from pathlib import Path
 from typing import Annotated
 
-import click
 import typer
 
+from ..constants import ExecutionProviderChoice
 from ..context import CliState
 from ..execution_config import load_machine_config
 from ..output import emit
@@ -63,10 +63,9 @@ def register(app: typer.Typer) -> None:
             typer.Option("--machine-name", help="canonical machine identity; defaults from the hostname"),
         ] = None,
         default_provider: Annotated[
-            str,
+            ExecutionProviderChoice,
             typer.Option(
                 "--default-provider",
-                click_type=click.Choice(("local", "dstack")),
                 help="default execution provider",
             ),
         ] = "local",

@@ -266,3 +266,64 @@ def test_typed_builder_uses_snapshot_code_and_separate_selected_input_root(tmp_p
     packaged = (result.root / result.locks[0].package_path).read_text(encoding="utf-8")
     assert "selected" in packaged
     assert "unselected" not in packaged
+
+
+PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+    "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082"
+)
+
+
+def test_image_dataset_assets_are_copied_verified_and_locked(tmp_path: Path) -> None:
+    (tmp_path / "raw.jsonl").write_text('{"value":"page"}\n', encoding="utf-8")
+    (tmp_path / "builder.py").write_text(
+        "def build(ctx):\n"
+        "    page = ctx.workspace / 'page.png'\n"
+        f"    page.write_bytes({PNG!r})\n"
+        "    image = {'type': 'image_url', 'image_url': {'url': page.as_uri()}}\n"
+        "    for row in ctx.records('raw'):\n"
+        "        yield {'messages': [{'role': 'user', 'content': [image, {'type': 'text', 'text': row['value']}]},"
+        " {'role': 'assistant', 'content': 'ok'}]}\n",
+        encoding="utf-8",
+    )
+    selection = DatasetLoadPlan(
+        id="datasets/python-images@1",
+        revision="1",
+        kind="supervised",
+        source=BuiltDatasetSource(
+            builder=PythonDatasetBuilder("builder:build"),
+            inputs={"raw": LocalDatasetInput("raw.jsonl")},
+        ),
+        format="messages",
+    )
+    context = tmp_path / "context"
+    result = ImmutableDatasetPackager(
+        state_dir=(tmp_path / "state").resolve(),
+        project_root=tmp_path.resolve(),
+        code_snapshot_digest="c" * 64,
+        dependency_lock_digest="d" * 64,
+    ).package((DatasetPackRequest("dataset", selection),), output_root=context.resolve())
+
+    lock = result.locks[0]
+    digest = hashlib.sha256(PNG).hexdigest()
+    assert lock.assets_path == f"{Path(lock.package_path).parent.as_posix()}/assets"
+    assert (lock.assets_count, lock.assets_bytes) == (1, len(PNG))
+    assert lock.assets_path is not None
+    assert (context / lock.assets_path / digest).read_bytes() == PNG
+    assert sorted(path.name for path in (context / lock.assets_path).iterdir()) == [digest]
+    assert f"posttrain-asset:sha256:{digest}" in (context / lock.package_path).read_text(encoding="utf-8")
+    assert lock.to_payload()["assets_digest"] == lock.assets_digest
+
+
+def test_text_dataset_locks_keep_their_payload_shape(tmp_path: Path) -> None:
+    packager = ImmutableDatasetPackager(
+        state_dir=(tmp_path / "state").resolve(),
+        project_root=tmp_path.resolve(),
+        materializer=_materializer,
+    )
+    lock = packager.package((DatasetPackRequest("dataset", _plan()),), output_root=(tmp_path / "out").resolve()).locks[
+        0
+    ]
+
+    assert lock.assets_path is None
+    assert not {"assets_path", "assets_digest", "assets_count", "assets_bytes"} & set(lock.to_payload())

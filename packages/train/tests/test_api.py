@@ -1791,7 +1791,7 @@ def test_grpo_backend_configures_one_generation_schedule_control(tmp_path: Path)
         {"enable_thinking": False},
     )
     assert optimized_arguments["use_liger_kernel"] is True
-    assert optimized_arguments["logits_chunk_size"] == 128
+    assert "logits_chunk_size" not in optimized_arguments  # TRL 1.20 ignores it
     assert optimized_arguments["vllm_policy_parity_max_mean_logp_delta"] == 0.075
     assert optimized_arguments["vllm_policy_parity_max_sequence_tokens"] == 4096
     assert optimized_arguments["gradient_checkpointing_min_tokens"] == 14336
@@ -1843,63 +1843,11 @@ def test_grpo_backend_configures_one_generation_schedule_control(tmp_path: Path)
     }
     assert mtp_arguments["vllm_engine_kwargs"]["disable_log_stats"] is False
 
-    uno_adapter = tmp_path / "uno-adapter"
-    uno_adapter.mkdir()
-    (uno_adapter / "adapter_config.json").write_text('{"r": 128}')
     uno_engine = dict(request.inference.engine)
-    uno_engine.update(
-        {
-            "weight_sync_mode": "lora",
-            "weight_name_prefix": None,
-            "speculative_config": {
-                "method": "uno",
-                "num_speculative_tokens": 8,
-                "uno_adapter": str(uno_adapter),
-                "uno_adapter_revision": "ec92bbd768f4a404319625204544782e3377bcd7",
-                "uno_mask_token_id": 250624,
-                "uno_noise_mode": "random_uniform",
-                "draft_sample_method": "probabilistic",
-            },
-        }
-    )
-    uno_request = replace(
-        request,
-        training=_training(update=LoRAUpdate()),
-        inference=replace(request.inference, engine=uno_engine),
-    )
-    uno_arguments = _grpo_arguments(uno_request, tmp_path, {"enable_thinking": False})
-    assert uno_arguments["vllm_weight_sync_mode"] == "lora"
-    assert uno_arguments["vllm_speculative_config"] == {
-        "method": "uno",
-        "num_speculative_tokens": 8,
-        "uno_adapter": str(uno_adapter.resolve()),
-        "uno_adapter_revision": "ec92bbd768f4a404319625204544782e3377bcd7",
-        "uno_mask_token_id": 250624,
-        "uno_noise_mode": "random_uniform",
-        "draft_sample_method": "probabilistic",
-    }
-    assert uno_arguments["vllm_engine_kwargs"] == {
-        "language_model_only": True,
-        "skip_mm_profiling": True,
-        "enforce_eager": True,
-        "kv_cache_memory_bytes": 64 * 1024 * 1024,
-        "disable_log_stats": False,
-    }
-
-    invalid_uno_request = replace(
-        uno_request,
-        inference=replace(uno_request.inference, engine={**uno_engine, "weight_sync_mode": "full"}),
-    )
-    with pytest.raises(ValueError, match="weight_sync_mode='lora'"):
-        _grpo_arguments(invalid_uno_request, tmp_path, {"enable_thinking": False})
-
-    full_uno_request = replace(uno_request, training=_training(update=FullParameterUpdate()))
-    with pytest.raises(ValueError, match="native LoRA policy updates only"):
-        _grpo_arguments(full_uno_request, tmp_path, {"enable_thinking": False})
-
-    qlora_uno_request = replace(uno_request, training=_training(update=QLoRAUpdate()))
-    with pytest.raises(ValueError, match="native LoRA policy updates only"):
-        _grpo_arguments(qlora_uno_request, tmp_path, {"enable_thinking": False})
+    uno_engine["speculative_config"] = {"method": "uno", "num_speculative_tokens": 8}
+    uno_request = replace(request, inference=replace(request.inference, engine=uno_engine))
+    with pytest.raises(ValueError, match="Uno speculative rollout was removed"):
+        _grpo_arguments(uno_request, tmp_path, {"enable_thinking": False})
 
     turboquant_request = replace(request, inference=_inference(model, kv_cache_dtype="turboquant_k8v4"))
     turboquant_arguments = _grpo_arguments(turboquant_request, tmp_path, {"enable_thinking": False})
@@ -2699,3 +2647,47 @@ def test_distillation_arguments_pin_the_base_revision_of_a_teacher_adapter(tmp_p
     assert adapter["teacher_model_init_kwargs"] is None
     assert hub["teacher_model_revision"] == QWEN_35_2B.base.revision
     assert hub["teacher_model_init_kwargs"] == {"revision": QWEN_35_2B.base.revision, "dtype": "bfloat16"}
+
+
+def test_sampo_request_accepts_turn_outcomes_for_progress_anchors() -> None:
+    """Progress anchors (KnowGPO) read per-turn goal and harm outcomes without goal-relative credit."""
+
+    from posttrain.train.reward_projection import RewardComponentProjection, RewardProjection
+
+    projection = RewardProjection(
+        "progress",
+        "1",
+        (RewardComponentProjection("outcome", "scalar"),),
+        turns_info_key="turns",
+        turn_reward_key="turn_reward",
+        turn_reward_includes_terminal_outcome=True,
+        turn_goal_prefix="goal/",
+        turn_harm_key="harm",
+        scorer_digest="0" * 64,
+    )
+    bridge = TurnRLBridge()
+    bridge.reward_projection = projection  # type: ignore[attr-defined]
+
+    def settings(**changes):
+        return SAMPOSettings(
+            "qwen3.5/sampo-progress-test@1",
+            TrainingLoop(max_steps=1, max_length=640, per_device_batch_size=1, gradient_accumulation_steps=32),
+            num_prompts_per_step=4,
+            num_generations=8,
+            max_completion_length=384,
+            **changes,
+        )
+
+    def request(chosen):
+        return SAMPORequest(
+            QWEN_35_2B,
+            bridge,
+            chosen,
+            FakeEnvironment(),
+            replace(_training(update=LoRAUpdate()), runtime=TrainingRuntime(global_batch_size=32)),
+            _inference(QWEN_35_2B),
+        )
+
+    request(settings(turn_anchor="progress", turn_advantage="td"))
+    with pytest.raises(ValueError, match="selected together"):
+        request(settings())

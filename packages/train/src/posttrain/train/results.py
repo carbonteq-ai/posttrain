@@ -53,7 +53,7 @@ class TeacherScoringSummary:
 
 @dataclass(frozen=True, slots=True)
 class TrainingResult:
-    technique: Literal["sft", "dpo", "grpo", "dapo", "olmo3", "sampo", "gdpo", "capo", "distill"]
+    technique: Literal["sft", "dpo", "grpo", "dapo", "olmo3", "sampo", "gdpo", "capo", "distill", "self_distill"]
     source_model: ModelVariant
     model: ModelVariant
     summary: TrainingSummary

@@ -8,7 +8,7 @@ environment:
     source:
       package: gsm8k-v1
       repository: https://github.com/carbonteq-ai/verifiers-environments
-      revision: 11f4d712806d292c6c6a752af046f4e16c4f037e
+      revision: 494b91221820627742dbc5d5afef757b1529dd86
       subdirectory: environments/gsm8k_v1
     activation:
       kind: verifiers-config
@@ -48,7 +48,7 @@ environment:
     source:
       package: gsm8k-v1
       repository: https://github.com/carbonteq-ai/verifiers-environments
-      revision: 11f4d712806d292c6c6a752af046f4e16c4f037e
+      revision: 494b91221820627742dbc5d5afef757b1529dd86
       subdirectory: environments/gsm8k_v1
     activation:
       kind: verifiers-config
@@ -89,7 +89,7 @@ environment:
     source:
       package: gsm8k-v1
       repository: https://github.com/carbonteq-ai/verifiers-environments
-      revision: 11f4d712806d292c6c6a752af046f4e16c4f037e
+      revision: 494b91221820627742dbc5d5afef757b1529dd86
       subdirectory: environments/gsm8k_v1
     activation:
       kind: verifiers-config
@@ -123,60 +123,13 @@ environment:
     observation:
       primary_metric: reward
       pass_rate_metric: reward
-  automationbench-zapier-simple-qualification:
-    category: agentic-tool-use
-    qualification: deferred
-    source:
-      package: automationbench-v1
-      repository: https://github.com/carbonteq-ai/verifiers-environments
-      revision: 11f4d712806d292c6c6a752af046f4e16c4f037e
-      subdirectory: environments/automationbench_v1
-    activation:
-      kind: verifiers-config
-      config:
-        agent:
-          harness:
-            id: "null"
-          runtime:
-            type: subprocess
-          timeout:
-            setup: 600
-            rollout: 900
-            finalize: 120
-            scoring: 300
-          max_turns: 50
-          max_total_tokens: 32768
-        taskset:
-          id: automationbench-v1
-          domains: [simple]
-          task:
-            toolset: limited_zapier
-            search_top_k: 20
-    sampling:
-      max_tokens: 2048
-      temperature: 0.0
-    num_tasks: 200
-    num_rollouts: 1
-    max_concurrent: 16
-    parameters:
-      sampling_seed: 17
-    reward_components:
-      - partial_credit
-    required_inference_capabilities: [tool-calling]
-    observation:
-      primary_metric: partial_credit
-      pass_rate_metric: task_completed_correctly
-      facets:
-        - field: domain
-          dimension: domain
-          label: Domain
   mmlu-pro-qualification:
     category: knowledge-reasoning
     qualification: deferred
     source:
       package: mmlu-pro-v1
       repository: https://github.com/carbonteq-ai/verifiers-environments
-      revision: 11f4d712806d292c6c6a752af046f4e16c4f037e
+      revision: 494b91221820627742dbc5d5afef757b1529dd86
       subdirectory: environments/mmlu_pro_v1
     activation:
       kind: verifiers-config
@@ -222,7 +175,7 @@ environment:
     source:
       package: ifeval-v1
       repository: https://github.com/carbonteq-ai/verifiers-environments
-      revision: 11f4d712806d292c6c6a752af046f4e16c4f037e
+      revision: 494b91221820627742dbc5d5afef757b1529dd86
       subdirectory: environments/ifeval_v1
     activation:
       kind: verifiers-config
@@ -264,7 +217,7 @@ environment:
     source:
       package: ifeval-v1
       repository: https://github.com/carbonteq-ai/verifiers-environments
-      revision: 11f4d712806d292c6c6a752af046f4e16c4f037e
+      revision: 494b91221820627742dbc5d5afef757b1529dd86
       subdirectory: environments/ifeval_v1
     activation:
       kind: verifiers-config
@@ -307,7 +260,7 @@ environment:
     source:
       package: ifeval-v1
       repository: https://github.com/carbonteq-ai/verifiers-environments
-      revision: 11f4d712806d292c6c6a752af046f4e16c4f037e
+      revision: 494b91221820627742dbc5d5afef757b1529dd86
       subdirectory: environments/ifeval_v1
     activation:
       kind: verifiers-config
@@ -350,7 +303,7 @@ environment:
     source:
       package: ifeval-v1
       repository: https://github.com/carbonteq-ai/verifiers-environments
-      revision: 11f4d712806d292c6c6a752af046f4e16c4f037e
+      revision: 494b91221820627742dbc5d5afef757b1529dd86
       subdirectory: environments/ifeval_v1
     activation:
       kind: verifiers-config
@@ -395,7 +348,7 @@ environment:
     source:
       package: ifeval-v1
       repository: https://github.com/carbonteq-ai/verifiers-environments
-      revision: 11f4d712806d292c6c6a752af046f4e16c4f037e
+      revision: 494b91221820627742dbc5d5afef757b1529dd86
       subdirectory: environments/ifeval_v1
     activation:
       kind: verifiers-config
@@ -440,7 +393,7 @@ environment:
     source:
       package: ifeval-v1
       repository: https://github.com/carbonteq-ai/verifiers-environments
-      revision: 11f4d712806d292c6c6a752af046f4e16c4f037e
+      revision: 494b91221820627742dbc5d5afef757b1529dd86
       subdirectory: environments/ifeval_v1
     activation:
       kind: verifiers-config
@@ -486,7 +439,7 @@ environment:
     source:
       package: ifeval-v1
       repository: https://github.com/carbonteq-ai/verifiers-environments
-      revision: 11f4d712806d292c6c6a752af046f4e16c4f037e
+      revision: 494b91221820627742dbc5d5afef757b1529dd86
       subdirectory: environments/ifeval_v1
     activation:
       kind: verifiers-config
@@ -531,7 +484,7 @@ environment:
     source:
       package: reasoning-gym-v1
       repository: https://github.com/carbonteq-ai/verifiers-environments
-      revision: 11f4d712806d292c6c6a752af046f4e16c4f037e
+      revision: 494b91221820627742dbc5d5afef757b1529dd86
       subdirectory: environments/reasoning_gym_v1
     activation:
       kind: verifiers-config
@@ -581,7 +534,7 @@ environment:
     source:
       package: reasoning-gym-v1
       repository: https://github.com/carbonteq-ai/verifiers-environments
-      revision: 11f4d712806d292c6c6a752af046f4e16c4f037e
+      revision: 494b91221820627742dbc5d5afef757b1529dd86
       subdirectory: environments/reasoning_gym_v1
     activation:
       kind: verifiers-config
@@ -632,7 +585,7 @@ environment:
     source:
       package: reasoning-gym-v1
       repository: https://github.com/carbonteq-ai/verifiers-environments
-      revision: 11f4d712806d292c6c6a752af046f4e16c4f037e
+      revision: 494b91221820627742dbc5d5afef757b1529dd86
       subdirectory: environments/reasoning_gym_v1
     activation:
       kind: verifiers-config
@@ -683,7 +636,7 @@ environment:
     source:
       package: reasoning-gym-v1
       repository: https://github.com/carbonteq-ai/verifiers-environments
-      revision: 11f4d712806d292c6c6a752af046f4e16c4f037e
+      revision: 494b91221820627742dbc5d5afef757b1529dd86
       subdirectory: environments/reasoning_gym_v1
     activation:
       kind: verifiers-config
@@ -730,7 +683,7 @@ environment:
     source:
       package: reasoning-gym-v1
       repository: https://github.com/carbonteq-ai/verifiers-environments
-      revision: 11f4d712806d292c6c6a752af046f4e16c4f037e
+      revision: 494b91221820627742dbc5d5afef757b1529dd86
       subdirectory: environments/reasoning_gym_v1
     activation:
       kind: verifiers-config
@@ -783,7 +736,7 @@ environment:
     source:
       package: reasoning-gym-v1
       repository: https://github.com/carbonteq-ai/verifiers-environments
-      revision: 11f4d712806d292c6c6a752af046f4e16c4f037e
+      revision: 494b91221820627742dbc5d5afef757b1529dd86
       subdirectory: environments/reasoning_gym_v1
     activation:
       kind: verifiers-config
@@ -837,7 +790,7 @@ environment:
     source:
       package: reasoning-gym-v1
       repository: https://github.com/carbonteq-ai/verifiers-environments
-      revision: 11f4d712806d292c6c6a752af046f4e16c4f037e
+      revision: 494b91221820627742dbc5d5afef757b1529dd86
       subdirectory: environments/reasoning_gym_v1
     activation:
       kind: verifiers-config
@@ -884,7 +837,7 @@ environment:
     source:
       package: math-python-v1
       repository: https://github.com/carbonteq-ai/verifiers-environments
-      revision: 11f4d712806d292c6c6a752af046f4e16c4f037e
+      revision: 494b91221820627742dbc5d5afef757b1529dd86
       subdirectory: environments/math_python_v1
     activation:
       kind: verifiers-config
@@ -931,7 +884,7 @@ environment:
     source:
       package: math-python-v1
       repository: https://github.com/carbonteq-ai/verifiers-environments
-      revision: 11f4d712806d292c6c6a752af046f4e16c4f037e
+      revision: 494b91221820627742dbc5d5afef757b1529dd86
       subdirectory: environments/math_python_v1
     activation:
       kind: verifiers-config
@@ -1050,7 +1003,6 @@ evaluation:
     kind: general
     environments:
       - gsm8k-eval-qualification
-      - automationbench-zapier-simple-qualification
       - mmlu-pro-qualification
       - ifeval-qualification
       - reasoning-gym-qualification
@@ -1060,11 +1012,6 @@ evaluation:
         id: exact-answer
         label: Exact answer
         source: {namespace: reward, name: reward}
-        predicate: {operator: eq, value: 1}
-      automationbench-zapier-simple-qualification:
-        id: task-completed-correctly
-        label: Task completed correctly
-        source: {namespace: metric, name: task_completed_correctly}
         predicate: {operator: eq, value: 1}
       mmlu-pro-qualification:
         id: answer-correct

@@ -34,3 +34,14 @@ def test_native_failure_detail_is_bounded() -> None:
     detail = _native_failure_detail(episode)
     assert detail is not None
     assert len(detail) == 700
+
+
+def test_native_failure_detail_keeps_the_raised_exception_of_a_long_traceback() -> None:
+    traceback = "Traceback (most recent call last): " + "frame " * 400 + "ValueError: the real cause"
+    episode = SimpleNamespace(errors=[SimpleNamespace(type="HarnessError", message=traceback)], traces=[])
+
+    detail = _native_failure_detail(episode)
+    assert detail is not None
+    assert len(detail) == 700
+    assert detail.startswith("HarnessError: Traceback")
+    assert detail.endswith("ValueError: the real cause")

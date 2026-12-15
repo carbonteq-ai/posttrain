@@ -80,50 +80,6 @@ inference:
       temperature: 0.0
     target: targets/local-cuda-24gb
     purpose: [eval]
-  inference/qwen3.5-0.8b-vllm-automationbench-rollout-mtp@1:
-    revision: "1"
-    model: models/qwen3.5-0.8b@bf16
-    backend: vllm@0.25.1
-    renderer: qwen3.5-tools@1
-    engine:
-      mode: colocate
-      sleep_during_optimization: true
-      gpu_memory_utilization: 0.55
-      tensor_parallel_size: 1
-      max_model_len: 8192
-      max_num_batched_tokens: 4096
-      max_num_seqs: 4
-      text_only: true
-      skip_mm_profiling: true
-      kv_cache_memory_bytes: 201326592
-      weight_sync_mode: lora
-      weight_name_prefix: language_model.
-      enforce_eager: true
-      enable_chunked_prefill: true
-      free_cache_engine: true
-      disable_log_stats: false
-      speculative_config:
-        method: mtp
-        num_speculative_tokens: 1
-    sampling:
-      max_tokens: 6144
-      temperature: 1.0
-      top_p: 0.95
-    target: targets/local-cuda-rollout-8gb
-    purpose: [rollout]
-    capabilities: [tool-calling]
-    performance_acknowledgements:
-      TRL_ROLLOUT_ENGINE_KEYS_IGNORED: >-
-        The keys TRL ignores are kept so this revision matches its recorded runs; they
-        had no effect there; recorded by 2 work packages
-        (automationbench_sampo_qualification, automationbench_zapier_grpo), so it stays
-        unchanged to keep them reproducible; new work takes `posttrain settings
-        suggest` values in a new revision.
-      VLLM_EAGER_DISABLES_CUDA_GRAPHS: >-
-        Eager decode is the engine this revision's runs used; recorded by 2 work
-        packages (automationbench_sampo_qualification, automationbench_zapier_grpo), so
-        it stays unchanged to keep them reproducible; new work takes `posttrain
-        settings suggest` values in a new revision.
   inference/qwen3.5-0.8b-vllm-distill-rollout@1:
     revision: "1"
     model: models/qwen3.5-0.8b@bf16
@@ -141,7 +97,7 @@ inference:
       weight_sync_mode: lora
       weight_name_prefix: language_model.
       # CUDA graphs on Qwen3.5 hybrid (GDN) can illegal-address during colocated
-      # LoRA rollouts on 24 GiB; match the AutomationBench rollout eager path.
+      # LoRA rollouts on 24 GiB; use the eager rollout path.
       enforce_eager: true
     sampling:
       max_tokens: 384

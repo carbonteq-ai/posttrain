@@ -150,6 +150,9 @@ class Task:
     temperature: float = 1.0
     colocated_trainer_gb: float | None = None
     """Device memory the colocated trainer keeps while rollouts run; None for a dedicated engine."""
+    trainer_offloaded_from_gb: float | None = None
+    """The trainer's resident estimate when it moves to CPU during rollouts (``runtime.parameter_offload``);
+    ``colocated_trainer_gb`` is then only what it leaves behind."""
     co_tenant_gb: float = 0.0
     """Device memory other engines of the same job reserve on this target (for example a judge beside rollouts)."""
     reproducible_logprobs: bool = False
@@ -167,7 +170,7 @@ class Task:
     oversampling: bool = False
     """The step refills zero-variance groups (active or dynamic sampling)."""
     typical_context_fraction: float = 0.35
-    """Average live context as a fraction of the maximum. Measured: AutomationBench
+    """Average live context as a fraction of the maximum. Measured: multi-turn tool-use
     episodes averaged about 35% of their 24,576-token budget, and a KV cache sized
     for that fraction recomputed only 0.1% of reusable context at 32 concurrent
     episodes (docs/plan/agentic-workload-inference-optimization.md)."""
@@ -253,7 +256,7 @@ def suggest(hardware: Hardware, architecture: Architecture, task: Task, *, weigh
         Setting(
             "max_model_len",
             context,
-            "prompt plus completion budget, rounded to 256; shorter contexts fail long episodes outright (4% of LFM2.5 AutomationBench episodes at 24,576)",
+            "prompt plus completion budget, rounded to 256; shorter contexts fail long episodes outright (4% of LFM2.5 multi-turn tool-use episodes at 24,576)",
         )
     )
 
@@ -311,6 +314,11 @@ def suggest(hardware: Hardware, architecture: Architecture, task: Task, *, weigh
     workspace = max(0.5, batched_tokens * architecture.hidden_size * 2 * 12 / GIB)
     graphs = max(0.25, min(3.0, 0.04 * weights + 0.02 * task.concurrency))  # sized for the requested demand
     trainer = task.colocated_trainer_gb or 0.0
+    if task.trainer_offloaded_from_gb is not None:
+        notes.append(
+            f"the trainer moves to CPU while rollouts run (runtime.parameter_offload): {trainer:g} GB stays beside the "
+            f"engine instead of about {task.trainer_offloaded_from_gb:g} GB, and that memory goes to the KV cache"
+        )
     others = task.co_tenant_gb
     shared = trainer + others
     reserve = 0.06 * hardware.memory_gb if shared == 0 else 1.0

@@ -92,7 +92,7 @@ def settings(
 
 def environment(max_concurrent: int = 40) -> dict[str, Any]:
     return {
-        "selection_id": "automationbench",
+        "selection_id": "agentic-tool-use",
         "revision": "1",
         "resolved": {"max_concurrent": max_concurrent, "activation": {"kind": "verifiers-config"}},
     }

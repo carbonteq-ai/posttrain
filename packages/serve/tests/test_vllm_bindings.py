@@ -393,9 +393,10 @@ def test_speculative_and_kv_cache_variants_are_composed_without_relabeling(
     assert all(cell.required_variant == "mtp-turboquant" for cell in config.cells)
 
 
-def test_dspark_requires_a_host_materialized_immutable_draft() -> None:
-    with pytest.raises(ValueError, match="immutable draft model"):
-        VllmSpeculativeConfig(method="dspark", num_speculative_tokens=7)
+@pytest.mark.parametrize(("method", "name"), [("dspark", "DSpark"), ("dflash", "DFlash")])
+def test_drafter_methods_require_a_host_materialized_immutable_draft(method: str, name: str) -> None:
+    with pytest.raises(ValueError, match=f"{name} speculative decoding requires an immutable draft model"):
+        VllmSpeculativeConfig(method=method, num_speculative_tokens=7)
 
 
 def test_speculative_proposer_execution_mode_is_explicit() -> None:
@@ -409,26 +410,9 @@ def test_speculative_proposer_execution_mode_is_explicit() -> None:
         VllmSpeculativeConfig(method="mtp", num_speculative_tokens=1, enforce_eager=1)  # type: ignore[arg-type]
 
 
-def test_uno_release_configuration_is_forwarded_without_debug_flags() -> None:
-    speculative = VllmSpeculativeConfig(
-        method="uno",
-        num_speculative_tokens=8,
-        uno_adapter="IFM/K2-Horizon-7B-Uno",
-        uno_adapter_revision="ec92bbd768f4a404319625204544782e3377bcd7",
-        uno_mask_token_id=250624,
-        uno_noise_mode="random_uniform",
-        uno_composes_request_lora=True,
-    )
-
-    assert speculative.as_vllm() == {
-        "method": "uno",
-        "num_speculative_tokens": 8,
-        "uno_adapter": "IFM/K2-Horizon-7B-Uno",
-        "uno_adapter_revision": "ec92bbd768f4a404319625204544782e3377bcd7",
-        "uno_mask_token_id": 250624,
-        "uno_noise_mode": "random_uniform",
-        "uno_composes_request_lora": True,
-    }
+def test_uno_is_rejected_after_its_removal() -> None:
+    with pytest.raises(ValueError, match="Uno speculative decoding was removed"):
+        VllmSpeculativeConfig(method="uno", num_speculative_tokens=8)
 
 
 def test_nanbeige_renderer_drives_its_vllm_parsers(qwen_screen_binding: InferenceBinding) -> None:

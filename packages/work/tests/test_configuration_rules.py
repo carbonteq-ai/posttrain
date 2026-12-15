@@ -29,7 +29,7 @@ def test_rules_run_inside_job_configuration_findings() -> None:
             "selection_id": "inference/lfm-rollout",
             "revision": "1",
             "resolved": {
-                "backend": "vllm@0.29.1.dev3",
+                "backend": "vllm@0.35.0.post1",
                 "engine": {"enforce_eager": True, "enable_prefix_caching": True},
                 "purpose": ["rollout"],
                 "sampling": {"temperature": 0.8},

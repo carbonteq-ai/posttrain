@@ -47,7 +47,7 @@ FORK_SERVER_PRELOAD = [
 
 
 def environment_config(max_turns: int, toolset: str) -> dict:
-    # Mirrors apps/lab/.posttrain/catalog/lfm26-automationbench-comparison.yaml
+    # Mirrors lfm26-automationbench-comparison.yaml (now in the AutomationBench project)
     # (automationbench-lfm26-train-mix-episode-judged-v3) without its judge,
     # which has zero reward weight and needs a separate judge endpoint.
     return {

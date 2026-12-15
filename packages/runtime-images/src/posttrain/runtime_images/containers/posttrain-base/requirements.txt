@@ -1,5 +1,5 @@
 # Universal CUDA-enabled Python dependency closure.  This input is compiled
 # into ``posttrain-job-kinds/locks/base.lock.txt`` and intentionally excludes
 # every trainer, evaluator, serving stack, tracker, and environment.
-triton @ https://files.pythonhosted.org/packages/07/42/2c3ac59253ae8892b6f307875263dd23dc875cdf732d3aea40d6d41fb7cb/triton-3.7.1-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl#sha256=58c0e131da05134a2a4788ccbcc0c1105cf0f54c8e98f19e34cd465396dc15eb
-torch @ https://download-r2.pytorch.org/whl/cu130/torch-2.13.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl#sha256=95bdbad2f0786bd448932e4b72a6404aa22290db6ec954e24edfa6d33c833c8f
+triton @ https://files.pythonhosted.org/packages/b0/b6/3394d5548404c1cabd1dadadd28d0b3f9478db1dff8180da53bb3f0a1e19/triton-3.8.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl#sha256=1f0497218e26b7d79773ad9c2a3fa3b539ee69f587a13fac2e552b1d322a8015
+torch @ https://download-r2.pytorch.org/whl/cu130/torch-2.14.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl#sha256=745010695e0458d6f28accb697b5371b6fd245aa8696530165f972cd126bbd8d

@@ -102,7 +102,7 @@ def run_distillation(
             teacher_url if isinstance(teacher_url, str) else None,
         )
 
-        class ObservedIWOPDTrainer(IWOPDTrainer):
+        class ObservedIWOPDTrainer(_trainer_logprob_advantage_type(IWOPDTrainer)):
             def _get_teacher_logits(self, inputs: dict[str, Any]) -> Any:
                 started_at = time.perf_counter()
                 with context.phase("teacher_scoring", {"backend": "trl"}):
@@ -387,6 +387,22 @@ def _patch_local_teacher_divergence_numerics(trainer_type: Any) -> None:
 
     trainer_type._compute_local_sparse_top_1_divergence_loss = _compute_local_sparse_top_1_divergence_loss
     trainer_type._posttrain_local_teacher_patch = True
+
+
+def _trainer_logprob_advantage_type(parent: type[Any]) -> type[Any]:
+    """Take the IW-OPD advantage against the trainer's own student log-probs instead of vLLM's.
+
+    vLLM normalizes the log-probs it records over the tokens top-p and top-k leave, while the teacher's cover the
+    whole vocabulary, so their difference is biased even when student and teacher are the same model. Without
+    rollout log-probs, TRL uses the student's full-vocabulary log-probs from the same forward pass as the loss.
+    """
+
+    class TrainerLogprobAdvantageTrainer(parent):
+        def _compute_iw_opd_loss(self, *args: Any, rollout_logprobs: Any = None, **kwargs: Any) -> Any:
+            del rollout_logprobs
+            return super()._compute_iw_opd_loss(*args, rollout_logprobs=None, **kwargs)
+
+    return TrainerLogprobAdvantageTrainer
 
 
 def _rollout_function(

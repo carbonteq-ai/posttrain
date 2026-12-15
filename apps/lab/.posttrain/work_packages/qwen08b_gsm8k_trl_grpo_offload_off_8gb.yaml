@@ -1,0 +1,30 @@
+project_id: posttrain-lab
+work_package_id: train/qwen3.5-0.8b/gsm8k-trl-grpo-offload-off-8gb
+stage: train
+description: Four Qwen3.5-0.8B LoRA GRPO updates on GSM8K through the 0.5.0 TRL path on the local 8 GB GPU with trainer parameter offload off (docs/plan/trl-parameter-offload.md).
+recipe:
+  type: inline
+  id: recipes/qwen3.5-0.8b-gsm8k-trl-grpo-offload-off-8gb@1
+  revision: "1"
+  stage: train
+  seats:
+    model: model
+    environment: environment
+    settings: training
+    training: training
+    rollout_inference: inference
+  jobs:
+    - id: grpo
+      kind: train.grpo
+      definition: train/trl-grpo@1
+  expected_artifacts: [trained adapter, native Verifiers trajectories, training summary]
+bindings:
+  model: {type: ref, family: model, id: models/qwen3.5-0.8b@bf16}
+  environment: {type: ref, family: environment, id: gsm8k-grpo-precision}
+  settings: {type: ref, family: training, id: qwen3.5-0.8b/gsm8k-grpo-offload-4-step-v1}
+  training: {type: ref, family: training, id: training/qwen3.5-0.8b-trl-grpo-offload-off-8gb@1}
+  rollout_inference: {type: ref, family: inference, id: inference/qwen3.5-0.8b-vllm-offload-rollout-off-8gb@1}
+enabled_optional_jobs: []
+metadata:
+  question: Does the 0.5.0 TRL GRPO path train correctly with the trainer offloaded to CPU during colocated rollouts, and how much KV cache and step time does it change (offload off arm)?
+  labels: [qualification, grpo, trl, parameter-offload, qwen3.5, release-0.5.0, 8gb]

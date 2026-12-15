@@ -1,5 +1,17 @@
 # vLLM
 
+> **Selected for 0.5.0 (published):**
+> [`carbonteq-v0.35.0.post1`](https://github.com/carbonteq-ai/vllm/releases/tag/carbonteq-v0.35.0.post1),
+> commit `e7fc2e7b193c4d8d83f9d68e72ee735a28f7a862` on upstream `v0.35.0` (`4cc0dd4c`); source archive
+> SHA-256 `7fd1c9686e3f0c5684fce1012f934c0b0a6a4412670e7379437c9efe957b1e9c`. `packages/serve` and the `trl-vllm`
+> extra pin it; the job images install it from Git with `VLLM_USE_PRECOMPILED=1` over the upstream binary wheel
+> `https://wheels.vllm.ai/4cc0dd4cb95e7cbe783e2532778520cfda95b914/vllm-0.35.0-cp38-abi3-manylinux_2_28_x86_64.whl`
+> (SHA-256 `c1d271311e83a8272ef2b596f28f1145599dde26acdcc38046bb306fc762475b`) and report
+> `0.35.0.post1+precompiled`, the version `uv.lock` records. Under batch invariance on SM120 it is bit-exact with
+> DFlash, and `SM120_FA4` with the hybrid matmul and fused norm runs Qwen3.5-4B rollouts at 2,844 tokens/s. Uno is
+> dropped (Posttrain rejects `method: uno`). The veRL kind keeps `carbonteq-v0.29.1.dev4` below: its backend
+> environment (torch 2.13, veRL `0.9.0.post9`) has not moved to v0.35.
+
 vLLM is an optional backend of `packages/serve` and an optional rollout dependency of `packages/train`.
 
 For runtime optimization work, follow the
@@ -17,7 +29,7 @@ same CUDA minor version. This is required because FlashInfer compiles kernels
 locally: the runtime, headers, NVCC, NVVM, CRT, and CCCL cannot safely float to
 different CUDA releases.
 
-The selected development release is
+The veRL kind's development release (and the selection before 0.5.0) is
 [`carbonteq-v0.29.1.dev4`](https://github.com/carbonteq-ai/vllm/releases/tag/carbonteq-v0.29.1.dev4),
 commit `f09e4479123d348cee87d217c695a22f9b2daacc`, based exactly on upstream
 `44dd18fe0bb0f13157f97a5aa029b6604468fca6`. Its retained source archive has

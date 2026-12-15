@@ -40,10 +40,6 @@ REPOSITORY = Path(__file__).resolve().parents[5]
 DEFAULT_GPU_PYTHON = Path("/home/hammad/projects/verl/.venv313/bin/python")
 REMOTE_WORKSPACE_ROOT = Path("/opt/posttrain/run")
 _SCENARIO_WORK_PACKAGES: dict[str, tuple[str, str]] = {
-    "automationbench-qwen35-08b-grpo-10": (
-        ".posttrain/work_packages/automationbench_zapier_grpo.yaml",
-        "grpo",
-    ),
     "gsm8k-qwen35-08b-grpo-15": (
         ".posttrain/work_packages/gsm8k_qwen08b_grpo_qualification.yaml",
         "grpo",

@@ -9,8 +9,9 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Protocol
 
 from ..backends.trl.async_samples import AsyncRolloutRecord, InvalidAsyncSampleGroup, project_async_group
+from ..group_rewards import grpo_algorithm_rewards
 from ..online_rl import EnvironmentRollout
-from ..profiles import GRPOSettings, shape_online_reward
+from ..profiles import GRPOSettings
 from ..rollout_execution import (
     CollectionExecutionError,
     CollectionKey,
@@ -250,12 +251,7 @@ class VerifiersAsyncGroupProducer:
             raise RolloutGroupRejected(
                 f"async Verifiers group uses {token_count} tokens, exceeding {self._max_group_tokens}"
             )
-        shaped_rewards = tuple(
-            shape_online_reward(
-                self._settings, rollout.reward, len(rollout.completion_ids), is_truncated=rollout.is_truncated
-            )
-            for rollout in rollouts
-        )
+        shaped_rewards = tuple(grpo_algorithm_rewards(self._settings, rollouts, [list(range(len(rollouts)))])[0])
         records = tuple(
             AsyncRolloutRecord(
                 occurrence_id=key.occurrence_id,

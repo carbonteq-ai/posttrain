@@ -68,4 +68,4 @@ WORKDIR /opt/posttrain/job
 
 FROM runtime AS smoke
 RUN command -v sshd && \
-    python -c "import ssl, torch; assert torch.__version__ == '2.13.0+cu130'; print(ssl.get_default_verify_paths().cafile, torch.__version__)"
+    python -c "import ssl, torch; assert torch.__version__ == '2.14.0+cu130'; print(ssl.get_default_verify_paths().cafile, torch.__version__)"

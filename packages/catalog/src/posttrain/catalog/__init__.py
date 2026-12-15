@@ -56,17 +56,6 @@ from .providers import CatalogEntries, load_python_catalog_provider
 BASE_CATALOG_RELEASE = "framework-v1"
 
 
-AUTOMATIONBENCH_TRAINING_ACTIVATION = VerifiersV1ConfigActivation(
-    {
-        "taskset": {"id": "automationbench-v1"},
-        "harness": {"id": "null", "runtime": {"type": "subprocess"}},
-        "timeout": {"setup": 120, "rollout": 1800, "finalize": 60, "scoring": 120},
-        "max_turns": 50,
-        "max_total_tokens": 8192,
-    }
-)
-
-
 def environment_factory_registry(
     extras: Mapping[str, EnvironmentActivation | EnvironmentFactory] | None = None,
 ) -> Mapping[str, EnvironmentActivation]:
@@ -74,7 +63,6 @@ def environment_factory_registry(
 
     activations: dict[str, EnvironmentActivation] = {
         **GENERAL_ENVIRONMENT_ACTIVATIONS,
-        "automationbench-zapier-training": AUTOMATIONBENCH_TRAINING_ACTIVATION,
     }
     for entry_point in entry_points(group="posttrain.environment_factories"):
         if entry_point.name in activations:

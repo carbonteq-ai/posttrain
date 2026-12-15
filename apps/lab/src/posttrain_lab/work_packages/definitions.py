@@ -32,6 +32,7 @@ from posttrain.jobs import (
     distillation_definition,
     dpo_definition,
     grpo_definition,
+    self_distillation_definition,
     serve_benchmark_definition,
     serve_smoke_definition,
     sft_definition,
@@ -190,6 +191,7 @@ def _seat[SelectionT: object](
 
 __all__ = [
     "distillation_definition",
+    "self_distillation_definition",
     "dpo_definition",
     "general_evaluation_definition",
     "grpo_definition",

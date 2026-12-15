@@ -11,7 +11,6 @@ from dataclasses import asdict
 from datetime import timedelta
 from typing import Annotated, Any
 
-import click
 import typer
 from posttrain.common import ContractError, StoredArtifactRef
 from posttrain.execution import (
@@ -26,7 +25,7 @@ from posttrain.execution import (
     save_tracking_recovery,
 )
 
-from ..constants import RUN_MODE_CHOICES
+from ..constants import RunMode
 from ..context import CliState
 from ..execution_provider import (
     cancelled_tracking_writer_for_run,
@@ -42,8 +41,6 @@ from ..purge_surface import render_plan, save_run_preview
 from ..run_resolve import project_admission_entries, purged_run_ids, purged_run_tombstones, resolve_run_id
 from ..tracking_config import project_observatory_settings
 from . import note_cmd
-
-RUN_MODE_CHOICE = click.Choice(RUN_MODE_CHOICES)
 
 _RUN_ID_ARGUMENT = Annotated[
     str | None,
@@ -889,8 +886,8 @@ def register(app: typer.Typer) -> None:
             ),
         ] = None,
         mode: Annotated[
-            str,
-            typer.Option("--mode", click_type=RUN_MODE_CHOICE),
+            RunMode,
+            typer.Option("--mode"),
         ] = "auto",
     ) -> None:
         state: CliState = ctx.obj

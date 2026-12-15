@@ -9,17 +9,13 @@ from types import SimpleNamespace
 from typing import cast
 
 import pytest
-from posttrain.catalog import open_catalog as open_framework_catalog
-from posttrain.common import Catalog, CatalogRef, ContractError, HostedInferenceBinding, HubModelRef, InferenceBinding
+from posttrain.common import Catalog, CatalogRef, ContractError
 from posttrain.common.variants import QWEN_35_2B
 from posttrain.eval import EnvironmentBinding, EvaluateRequest, EvaluationBudget, EvaluationEndpoint
-from posttrain.serve import ServeBenchmarkRequest, ServeLaunchRequest
-from posttrain.serve.backends.vllm.server import build_vllm_command
+from posttrain.serve import ServeBenchmarkRequest
 from posttrain.train import (
     QWEN35_SFT_SMOKE,
-    GDPOSettings,
     GRPOSettings,
-    RewardProjection,
     SFTRequest,
     SFTSettings,
     SFTValidationSettings,
@@ -47,134 +43,6 @@ from posttrain_lab.work_packages import (
 
 WORKSPACE = Path(__file__).resolve().parents[3]
 WORK_PACKAGES = WORKSPACE / "apps" / "lab" / ".posttrain" / "work_packages"
-
-
-def test_default_judged_gdpo_resolves_openrouter_without_a_gpu_judge_target() -> None:
-    package = load_work_package(WORK_PACKAGES / "lfm26_automationbench_gdpo_episode_50.yaml")
-    catalog = open_framework_catalog(
-        scope=package.project_id,
-        overlays=(WORKSPACE / "apps" / "lab" / ".posttrain" / "catalog",),
-    )
-    resolved = resolve_work_package(catalog, package)
-
-    judge = resolved.seats["judge_inference"].value
-    assert isinstance(judge, HostedInferenceBinding)
-    assert judge.model.model == "deepseek/deepseek-v4-flash-0731"
-    assert judge.provider == "open-inference/fp8"
-    assert judge.service.origin == "https://openrouter.ai"
-    judge_snapshot = cast(dict[str, object], resolved.snapshot["judge_inference"])
-    details = cast(dict[str, object], judge_snapshot["resolved"])
-    assert details["api_model"] == "deepseek/deepseek-v4-flash-0731"
-    assert details["provider"] == "open-inference/fp8"
-    assert "secret-value" not in str(resolved.snapshot)
-    targets = resolved.snapshot["execution_targets"]
-    assert isinstance(targets, dict)
-    roles = {
-        role
-        for target in cast(list[dict[str, object]], targets["targets"])
-        for role in cast(list[str], target["roles"])
-    }
-    assert "judge_inference" not in roles
-
-
-def test_twenty_update_deepseek_arm_uses_local_policy_and_fixed_hosted_judge() -> None:
-    package = load_work_package(WORK_PACKAGES / "lfm26_automationbench_gdpo_episode_20_deepseek_flash_local.yaml")
-    catalog = open_framework_catalog(
-        scope=package.project_id,
-        overlays=(WORKSPACE / "apps" / "lab" / ".posttrain" / "catalog",),
-    )
-    resolved = resolve_work_package(catalog, package)
-
-    settings = resolved.seats["settings"].value
-    assert isinstance(settings, GDPOSettings)
-    assert settings.loop.max_steps == 20
-    assert settings.num_prompts_per_step == 8
-    assert settings.num_generations == 4
-
-    judge = resolved.seats["judge_inference"].value
-    assert isinstance(judge, HostedInferenceBinding)
-    assert judge.model.model == "deepseek/deepseek-v4.1-flash"
-    assert judge.model.revision == "20260910"
-    assert judge.provider == "deepseek"
-    assert judge.service.origin == "https://openrouter.ai"
-    assert judge.service.api_key_var == "OPENROUTER_API_KEY"
-    assert judge.sampling["extra_body"] == {"reasoning": {"enabled": False}}
-
-    targets = cast(dict[str, object], resolved.snapshot["execution_targets"])
-    resolved_targets = cast(list[dict[str, object]], targets["targets"])
-    assert len(resolved_targets) == 1
-    assert resolved_targets[0]["selection_id"] == "targets/carbonteq-rtx-pro-6000-96gb"
-    assert set(cast(list[str], resolved_targets[0]["roles"])) == {
-        "rollout_inference",
-        "training",
-    }
-
-
-def test_gdpo_resolves_self_hosted_gemma_on_the_declared_server() -> None:
-    package = load_work_package(WORK_PACKAGES / "lfm26_automationbench_gdpo_episode_50_gemma.yaml")
-    catalog = open_framework_catalog(
-        scope=package.project_id,
-        overlays=(WORKSPACE / "apps" / "lab" / ".posttrain" / "catalog",),
-    )
-    resolved = resolve_work_package(catalog, package)
-
-    judge = resolved.seats["judge_inference"].value
-    assert isinstance(judge, InferenceBinding)
-    command = build_vllm_command(ServeLaunchRequest(judge))
-    assert "--tensor-parallel-size" in command
-    assert "--speculative-config" in command
-    assert "--reasoning-parser" in command
-    assert command[command.index("--gpu-memory-utilization") + 1] == "0.35"
-
-    settings = resolved.seats["settings"].value
-    assert isinstance(settings, GDPOSettings)
-    assert settings.loop.max_steps == 50
-    assert settings.num_prompts_per_step == 16
-    assert settings.num_generations == 4
-
-    projection = resolved.seats["reward_projection"].value
-    assert isinstance(projection, RewardProjection)
-    assert projection.id == "reward/automationbench-episode-gdpo@1"
-    assert projection.scorer_digest is None
-
-    judge = resolved.seats["judge_inference"].value
-    assert isinstance(judge, InferenceBinding)
-    assert isinstance(judge.model.artifact, HubModelRef)
-    assert judge.model.artifact.repo_id == "google/gemma-4-12B-it"
-    assert judge.target.id == "targets/runpod-rtx-pro-6000-96gb-secure-ondemand"
-    assert judge.engine["speculative_config"]["num_speculative_tokens"] == 2  # type: ignore[index]
-
-    targets = resolved.snapshot["execution_targets"]
-    assert isinstance(targets, dict)
-    resolved_targets = cast(list[dict[str, object]], targets["targets"])
-    assert len(resolved_targets) == 1
-    assert resolved_targets[0]["selection_id"] == "targets/runpod-rtx-pro-6000-96gb-secure-ondemand"
-    assert set(cast(list[str], resolved_targets[0]["roles"])) == {
-        "judge_inference",
-        "rollout_inference",
-        "training",
-    }
-
-
-def test_lfm26_local_gdpo_retains_full_context_judge_headroom() -> None:
-    package = load_work_package(WORK_PACKAGES / "lfm26_automationbench_gdpo_episode_50_local_8x4_v1.yaml")
-    catalog = open_framework_catalog(
-        scope=package.project_id,
-        overlays=(WORKSPACE / "apps" / "lab" / ".posttrain" / "catalog",),
-    )
-    resolved = resolve_work_package(catalog, package)
-
-    judge = resolved.seats["judge_inference"].value
-    assert isinstance(judge, InferenceBinding)
-    assert judge.id == "inference/gemma4-12b-vllm-automationbench-judge-mtp2-local-32k@4"
-    assert judge.engine["gpu_memory_utilization"] == 0.47
-    assert judge.engine["max_model_len"] == 32_768
-    assert judge.engine["max_num_seqs"] == 32
-    assert judge.engine["speculative_config"]["num_speculative_tokens"] == 2  # type: ignore[index]
-
-    command = build_vllm_command(ServeLaunchRequest(judge))
-    assert command[command.index("--gpu-memory-utilization") + 1] == "0.47"
-    assert command[command.index("--max-model-len") + 1] == "32768"
 
 
 def test_reference_yaml_runs_screen_and_skips_optional_eval() -> None:
@@ -330,7 +198,10 @@ def test_grpo_definition_accepts_only_an_environment_population_seat(monkeypatch
         "posttrain.train.verifiers_requests.create_verifiers_training_bridge",
         lambda *_args, **_kwargs: SimpleNamespace(dataset=SimpleNamespace(examples=(object(),))),
     )
-    catalog = open_catalog(scope="posttrain-lab")
+    catalog = open_catalog(
+        scope="posttrain-lab",
+        overlays=(WORKSPACE / "apps" / "lab" / ".posttrain" / "catalog",),
+    )
     definition = grpo_definition(
         lambda context, request: request,
         tasks={
@@ -338,9 +209,9 @@ def test_grpo_definition_accepts_only_an_environment_population_seat(monkeypatch
             1: SimpleNamespace(data=SimpleNamespace(prompt="task one")),
         },
     )
-    environment_ref = CatalogRef("environment", "automationbench-zapier-simple-grpo")
+    environment_ref = CatalogRef("environment", "gsm8k-grpo-qualification")
     environment = catalog.resolve(environment_ref).value
-    settings = catalog.resolve(CatalogRef("training", "automationbench/qwen3.5-0.8b/grpo-mtp-smoke-v1")).value
+    settings = catalog.resolve(CatalogRef("training", "qwen3.5-0.8b/gsm8k-grpo-15-v1")).value
     assert isinstance(environment, EnvironmentBinding)
     assert isinstance(settings, GRPOSettings)
     assert set(definition.seats) == {
@@ -351,7 +222,7 @@ def test_grpo_definition_accepts_only_an_environment_population_seat(monkeypatch
         "rollout_inference",
     }
 
-    package = load_work_package(WORK_PACKAGES / "automationbench_zapier_grpo.yaml")
+    package = load_work_package(WORK_PACKAGES / "gsm8k_qwen08b_grpo_qualification.yaml")
     resolved = resolve_work_package(catalog, package)
     result = run_work_package(
         WorkPackageContext(catalog, {definition.id: definition}),
@@ -364,15 +235,7 @@ def test_grpo_definition_accepts_only_an_environment_population_seat(monkeypatch
     assert "dataset" not in resolved.snapshot
     snapshot = resolved.snapshot["environment"]
     assert isinstance(snapshot, dict)
-    assert snapshot["resolved"]["parameters"] == {  # type: ignore[index]
-        "domains": ["simple"],
-        "sampling_seed": 17,
-        "toolset": "zapier",
-        "search_top_k": 20,
-        "max_turns": 50,
-        "max_total_tokens": 8192,
-        "rollout_timeout_seconds": 1800,
-    }
+    assert snapshot["resolved"]["parameters"] == {"sampling_seed": 0}  # type: ignore[index]
 
 
 def test_same_work_package_config_can_enable_the_optional_eval_cell() -> None:

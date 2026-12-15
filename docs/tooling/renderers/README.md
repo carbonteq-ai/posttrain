@@ -23,10 +23,17 @@ None of this delta is submitted to upstream (user decision, 2026-09-25).
 
 ## Selection
 
-Posttrain selects `carbonteq-renderers==0.1.12.post1.dev3` from `carbonteq-dev`
-(`packages/train/pyproject.toml`, with its identity under
-`[tool.posttrain.renderers]`). It is built from fork commit
-`7fe5d06b9840ef0e4c7d43419cbd7f9afc1b727a` (tag `carbonteq-v0.1.12.post1.dev3`,
+Posttrain selects `carbonteq-renderers==0.1.12.post1.dev4` from `carbonteq-dev`
+(`packages/train/pyproject.toml`, with its identity under `[tool.posttrain.renderers]`; the veRL backend project
+selects the same release). Tag
+[`carbonteq-v0.1.12.post1.dev4`](https://github.com/carbonteq-ai/renderers/releases/tag/carbonteq-v0.1.12.post1.dev4)
+is ledger commit `ce20878af40af73789d47e1a015303ee36589ea6` over code commit `8853c02d` (branch
+`codex/vllm-v035-logprobs` from dev3); wheel `cdaa56b105e30426527d203f08dda9ea5f1c6cbbb8c0b007b4c9a20b81e4a3e0`, sdist
+`a29aad15bf2a17f54fea399d949e55f555d1399fd7a2e8a047c9366f37f53ad2`. Over dev3 it reads vLLM 0.32+'s numeric
+`token_id` log-prob entries (backport of upstream `b4f4ab1`) and still accepts the older `token_id:<n>` string form;
+without it every `generate` call against vLLM v0.35 fails.
+
+Previous selection: dev3, fork commit `7fe5d06b9840ef0e4c7d43419cbd7f9afc1b727a` (tag `carbonteq-v0.1.12.post1.dev3`,
 branch `codex/lfm-sampled-mask`); wheel
 `57dcc6f8ba2db7bec21c75d40177059f704bb817a772558435e4d34c262ab5eb`, sdist
 `650954a172b93524e871f873fad0d5448bc9e578bd8da2fe3e46d48b9307aa39`, published to

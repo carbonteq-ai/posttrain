@@ -1,0 +1,53 @@
+project_id: posttrain-lab
+work_package_id: train/qwen3.5-0.8b/verl-grpo-2-release-0.5.0-qualification
+stage: train
+description: Bounded two-step Qwen 3.5 0.8B veRL GRPO qualification of the Posttrain 0.5.0 veRL kind (veRL 0.10.0.post1, vLLM 0.35 fork, torch 2.14).
+recipe:
+  type: inline
+  id: recipes/gsm8k-qwen3.5-0.8b-verl-grpo-2-release-0.5.0@1
+  revision: "1"
+  stage: train
+  seats:
+    model: model
+    environment: environment
+    settings: training
+    training: training
+    rollout_inference: inference
+  jobs:
+    - id: grpo
+      kind: train.grpo
+      definition: train/trl-grpo@1
+  expected_artifacts:
+    - trained adapter
+    - native Verifiers trajectories
+    - training summary
+bindings:
+  model:
+    type: ref
+    family: model
+    id: models/qwen3.5-0.8b@bf16
+  environment:
+    type: ref
+    family: environment
+    id: gsm8k-grpo-qualification
+  settings:
+    type: ref
+    family: training
+    id: qwen3.5-0.8b/verl-grpo-2-step-capsule-v3
+  training:
+    type: ref
+    family: training
+    id: training/qwen3.5-0.8b-verl-grpo-capsule-lora@6
+  rollout_inference:
+    type: ref
+    family: inference
+    id: inference/qwen3.5-0.8b-vllm-distill-rollout@2
+enabled_optional_jobs: []
+metadata:
+  question: Does the 0.5.0 veRL kind (veRL 0.10.0.post1 on vLLM 0.35 and torch 2.14) complete a bounded two-step GRPO update with native evidence?
+  labels:
+    - qualification
+    - verl
+    - grpo
+    - capsule
+    - release-0.5.0

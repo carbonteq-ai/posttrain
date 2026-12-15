@@ -1271,7 +1271,7 @@ def _condition_active(
             for value in _config_values(dict(resolved_inputs), "mode")
         )
     if condition == "mtp_rollout_enabled":
-        # Every drafting method (MTP, DSpark, Uno, ...) reports the same vLLM
+        # Every drafting method (MTP, DSpark, DFlash, ...) reports the same vLLM
         # speculative counters, so the condition covers any selected method.
         speculative = _config_values(dict(resolved_inputs), "speculative_config")
         selected = any(isinstance(value, Mapping) and str(value.get("method", "")).strip() for value in speculative)

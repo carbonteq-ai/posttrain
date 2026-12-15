@@ -110,6 +110,10 @@ _FORK_NATIVE_NAME_REVISIONS: dict[str, tuple[str | None, frozenset[str]]] = {
     # candidate above) and its asset receipt.
     "8e513f3bf3bfccb4c413846b5eb184e0b42ea9d8": ("0.9.0.post9", _REQUESTABLE_NATIVE_NAMES),
     "6b3ceef7fe00045d3a8909dc74104d372def7162": ("0.9.0.post9", _REQUESTABLE_NATIVE_NAMES),
+    # carbonteq-v0.10.0.post1 release commit (upstream v0.10.0 merged into post9,
+    # ported to torch 2.14 / transformers 5.25 / vLLM 0.35) and its asset receipt.
+    "0ddcbdf209ec54e49ca32b0d800f508c567fba6a": ("0.10.0.post1", _REQUESTABLE_NATIVE_NAMES),
+    "b4404da25f99b297cc5e1e8f2c2369360ff29e7f": ("0.10.0.post1", _REQUESTABLE_NATIVE_NAMES),
 }
 # Every recorded fork commit descends from post2, which added bounded rollout execution.
 _ROLLOUT_EXECUTION_FORK_REVISIONS = _ROLLOUT_EXECUTION_FORK_REVISIONS_BASE | frozenset(_FORK_NATIVE_NAME_REVISIONS)
@@ -332,6 +336,9 @@ def build_hydra_overrides(
         f"actor_rollout_ref.ref.fsdp_config.seed={loop.seed}",
         f"actor_rollout_ref.model.path={model_path}",
         "actor_rollout_ref.model.use_remove_padding=False",
+        # veRL 0.10 turned fused kernels on by default; Posttrain's scoring arithmetic
+        # (and its qualified precision profiles) use the unfused path.
+        "actor_rollout_ref.model.use_fused_kernels=False",
         f"actor_rollout_ref.model.enable_gradient_checkpointing={str(loop.gradient_checkpointing).lower()}",
         f"actor_rollout_ref.actor.optim.lr={loop.learning_rate}",
         # Transformers "constant" and "constant_with_warmup" are veRL constant with 0 or the

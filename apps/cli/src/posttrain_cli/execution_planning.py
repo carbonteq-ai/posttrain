@@ -1482,7 +1482,7 @@ def _runtime_profile_for_job_kind(
 
 
 def _kind_profile(job_kind: str | None) -> str:
-    if job_kind in {"train.grpo", "train.sampo", "train.gdpo", "train.capo", "train.distill"}:
+    if job_kind in {"train.grpo", "train.sampo", "train.gdpo", "train.capo", "train.distill", "train.self_distill"}:
         return "online-rl"
     if job_kind in {"eval.general", "eval.domain"}:
         return "eval"

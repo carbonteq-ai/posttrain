@@ -11,6 +11,7 @@ registers ``token_clip``; it skips elsewhere. See Concrete Steps in
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -217,7 +218,6 @@ class _Accelerator:
 
 
 def _trl_stub(config: Any, current: Any) -> Any:
-    from trl.trainer.grpo_trainer import GRPOTrainer
 
     stub = SimpleNamespace(
         args=config,
@@ -248,10 +248,29 @@ def _trl_stub(config: Any, current: Any) -> Any:
         return logps, torch.zeros_like(logps.detach()), None
 
     stub._get_per_token_logps_and_entropies = per_token_logps
-    stub._vllm_importance_sampling_ratio = lambda *args: GRPOTrainer._vllm_importance_sampling_ratio(
-        cast(Any, stub), *args
-    )
     return stub
+
+
+def _trl_vllm_importance_sampling_ratio(trainer: Any, old: Any, rollout: Any, mask: Any) -> Any:
+    """Return the vLLM importance-sampling ratio TRL 1.20 applies inside ``GRPOTrainer._compute_loss``.
+
+    TRL 1.20 inlined the former ``GRPOTrainer._vllm_importance_sampling_ratio`` into its loss; this mirrors that
+    block (``vllm_importance_sampling_ratio`` in ``trl/trainer/grpo_trainer.py``) so the ratio can be compared directly.
+    """
+
+    diff = torch.nan_to_num((old - rollout) * mask, nan=0.0)
+    if trainer.vllm_importance_sampling_mode in ("sequence_mask", "sequence_truncate"):
+        diff = diff.sum(dim=-1, keepdim=True)
+    raw = torch.exp(diff)
+    clip_min = trainer.vllm_importance_sampling_clip_min
+    clip_max = trainer.vllm_importance_sampling_clip_max
+    if trainer.vllm_importance_sampling_mode in ("sequence_truncate", "token_truncate"):
+        return torch.clamp(raw, min=clip_min, max=clip_max)
+    if trainer.vllm_importance_sampling_mode in ("sequence_mask", "token_mask"):
+        low = clip_min if clip_min is not None else -math.inf
+        high = clip_max if clip_max is not None else math.inf
+        return raw.masked_fill((raw < low) | (raw > high), value=0.0)
+    raise ValueError(f"unknown vLLM importance sampling mode: {trainer.vllm_importance_sampling_mode}")
 
 
 def _trl_update(config: Any, batch: dict[str, Any], advantages: Any):
@@ -261,7 +280,7 @@ def _trl_update(config: Any, batch: dict[str, Any], advantages: Any):
     current = batch["current"].clone().requires_grad_(True)
     stub = _trl_stub(config, current)
     mask = batch["mask"]
-    ratio, _, _ = stub._vllm_importance_sampling_ratio(batch["old"], batch["rollout"], mask)
+    ratio = _trl_vllm_importance_sampling_ratio(stub, batch["old"], batch["rollout"], mask)
     total = torch.zeros((), dtype=torch.float64)
     size = ROWS // MICRO_BATCHES
     for start in range(0, ROWS, size):

@@ -19,7 +19,7 @@ from ..constants import DISTRIBUTION
 STARTER_GSM8K_REQUIREMENT = (
     "gsm8k-v1 @ "
     "git+https://github.com/carbonteq-ai/verifiers-environments.git"
-    "@d430dd87c8d6a37c0520acc3624d74f2de31659e#subdirectory=environments/gsm8k_v1"
+    "@494b91221820627742dbc5d5afef757b1529dd86#subdirectory=environments/gsm8k_v1"
 )
 
 
@@ -293,7 +293,7 @@ def starter_grpo_environment() -> str:
     source:
       package: gsm8k-v1
       repository: https://github.com/carbonteq-ai/verifiers-environments
-      revision: d430dd87c8d6a37c0520acc3624d74f2de31659e
+      revision: 494b91221820627742dbc5d5afef757b1529dd86
       subdirectory: environments/gsm8k_v1
     activation:
       kind: verifiers-config

@@ -148,7 +148,7 @@ def _binding_findings(
             (
                 f"{label} admits {max_model_len} tokens but the training settings allow prompts plus completions "
                 f"of {episode_budget}; longer episodes fail at the engine instead of training (a 24,576-token "
-                f"LFM2.5 profile failed 4% of AutomationBench episodes, {_EVIDENCE})."
+                f"LFM2.5 profile failed 4% of multi-turn tool-use episodes, {_EVIDENCE})."
             ),
             "Raise max_model_len to at least max_prompt_length + max_completion_length.",
         )
@@ -194,7 +194,7 @@ def _binding_findings(
             f"{role}.engine.enforce_eager",
             (
                 f"{label} forces eager execution, which disables CUDA graphs for every decode step; on the LFM2.5 "
-                "AutomationBench rollout replay eager decode was 2.32x slower (150.8 s against 64.9 s per "
+                "multi-turn tool-use rollout replay eager decode was 2.32x slower (150.8 s against 64.9 s per "
                 f"collection at concurrency 16, {_EVIDENCE})."
             ),
             "Remove enforce_eager or set it to false.",
@@ -206,7 +206,7 @@ def _binding_findings(
             f"{role}.engine.enable_prefix_caching",
             (
                 f"{label} disables prefix caching, so every turn of a multi-turn episode and every sample of a group "
-                "re-prefills its shared context; the LFM2.5 AutomationBench replay served 80-89% of prompt tokens "
+                "re-prefills its shared context; the LFM2.5 multi-turn tool-use replay served 80-89% of prompt tokens "
                 f"from the prefix cache ({_EVIDENCE})."
             ),
             (
@@ -223,7 +223,7 @@ def _binding_findings(
             f"{role}.engine.speculative_config.method",
             (
                 f"{label} uses draft-free {method} speculative decoding while sampling; drafts copied from the "
-                "context are rarely accepted at nonzero temperature, and on the LFM2.5 AutomationBench replay "
+                "context are rarely accepted at nonzero temperature, and on the LFM2.5 tool-use replay "
                 f"ngram_gpu made collections 0.84x as fast ({_EVIDENCE})."
             ),
             "Remove the speculative configuration, or use it only with greedy decoding.",

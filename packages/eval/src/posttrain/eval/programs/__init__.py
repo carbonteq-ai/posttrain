@@ -1,6 +1,5 @@
-"""Reusable general and domain evaluation plans."""
+"""Reusable general evaluation plans."""
 
-from .automationbench import AGENTIC_SMOKE, AUTOMATIONBENCH_PUBLIC
 from .general_smoke import (
     GENERAL_ENVIRONMENT_ACTIVATIONS,
     GENERAL_ENVIRONMENT_FACTORIES,
@@ -8,8 +7,6 @@ from .general_smoke import (
 )
 
 __all__ = [
-    "AGENTIC_SMOKE",
-    "AUTOMATIONBENCH_PUBLIC",
     "GENERAL_ENVIRONMENT_ACTIVATIONS",
     "GENERAL_ENVIRONMENT_FACTORIES",
     "GENERAL_SMOKE",

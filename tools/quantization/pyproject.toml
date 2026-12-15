@@ -3,16 +3,16 @@ name = "posttrain-awq-runtime"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
 dependencies = [
-    "carbonteq-trackio @ https://pypi.lan/carbonteq/dev/+f/553/42622ccd256f6/carbonteq_trackio-0.31.5.post14.dev35-py3-none-any.whl#sha256=55342622ccd256f6d5a64bb500d568ddbb5b4c14ba060e4457c255237d1e426e",
+    "carbonteq-trackio @ https://pypi.lan/carbonteq/dev/+f/381/305b13ec19ed9/carbonteq_trackio-0.31.5.post14.dev36-py3-none-any.whl#sha256=381305b13ec19ed93364df3a0ffeb0471d2b8b26e624acee35c8a021246bde6c",
     "datasets>=4.8.4,<5",
     # Qwen3.5 calibration forward passes use these Triton Gated DeltaNet kernels.
     "fla-core>=0.5.2,<0.6",
     # Exported to transform.lock.txt without index URLs, so internal wheels use immutable direct references.
-    "causal-conv1d @ https://pypi.lan/carbonteq/dev/+f/b69/f39142ac88cac/causal_conv1d-1.7.0+cu130torch2.13-cp313-cp313-linux_x86_64.whl#sha256=b69f39142ac88cac91cba5f954cb616c50bc49933cd84f349319420470a4947a ; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "causal-conv1d @ https://pypi.lan/carbonteq/dev/+f/d88/7d4a450147d3c/causal_conv1d-1.7.0+cu130torch2.14-cp313-cp313-linux_x86_64.whl#sha256=d887d4a450147d3c46540006d28840d970631c924683df4222fb40c25e2d5beb ; sys_platform == 'linux' and platform_machine == 'x86_64'",
     "llmcompressor @ git+https://github.com/vllm-project/llm-compressor.git@655b83d1240c37920a603b747bbfb6c218f66383",
     "pydantic==2.13.4",
     "pyyaml==6.0.3",
-    "torch>=2.13,<2.14",
+    "torch>=2.14,<2.15",
     "transformers>=5.9,<5.15",
 ]
 
@@ -20,7 +20,7 @@ dependencies = [
 system-certs = true
 
 [tool.uv.sources]
-torch = { url = "https://download-r2.pytorch.org/whl/cu130/torch-2.13.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl" }
+torch = { url = "https://download-r2.pytorch.org/whl/cu130/torch-2.14.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl" }
 
 [[tool.uv.index]]
 name = "carbonteq-stable"

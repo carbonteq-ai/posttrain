@@ -61,6 +61,10 @@ def _registers(name: str) -> bool:
         return "candidate_batches" in config_fields(algorithm.FilterGroupsConfig) and hasattr(
             replay_buffer, "CandidateBatchReplayBuffer"
         )
+    if name == "sampo_hierarchy":
+        # SAMPO's estimator reports its hierarchy evidence through a metrics sink.
+        estimator = core_algos.get_adv_estimator_fn("sampo")
+        return "metrics" in inspect.signature(estimator).parameters
     if name in KL_NAMES:
         logprob = torch.tensor([-0.5, -1.0])
         reference = torch.tensor([-0.4, -2.0])

@@ -143,7 +143,7 @@ validates graph/state acknowledgements where available; standalone indexing prov
 only its declared receipt invariants. Assessment and semantic credit remain useful
 without tokens: projection returns explicit unsupported status until the
 execution-to-generated-call-to-original-token relation is qualified. See
-[candidate qualification](verifiers-assessment-qualification/execution-occurrence-candidate/README.md)
+candidate qualification (moved to the AutomationBench project (`automationbench-posttrain`, path `docs/research/verifiers-assessment-qualification/execution-occurrence-candidate/README.md`))
 for the tested contract and remaining integration limits. This is local candidate
 qualification, not publication or training acceptance.
 
@@ -349,10 +349,10 @@ invocation, or `None` for historical unlinked receipts. The server invocation
 and physical retry identities remain distinct from the parent call. This is
 an inspectable execution relation; exact token support still requires separate
 generation-span qualification. Details and real local integration evidence:
-[native parent link checkpoint](verifiers-assessment-qualification/reward-candidate/native-parent-link-checkpoint.md).
+native parent link checkpoint (moved to the AutomationBench project (`automationbench-posttrain`, path `docs/research/verifiers-assessment-qualification/reward-candidate/native-parent-link-checkpoint.md`)).
 
 The local execution projector now reuses exact generated-call spans through that
 relation, preserving original execution subjects and separate retry contributions.
 Coordinate fixtures qualify admission/transport; production renderer versions
 and algorithm consumers remain separate. See the
-[execution token alignment checkpoint](verifiers-assessment-qualification/reward-candidate/execution-token-alignment-checkpoint.md).
+execution token alignment checkpoint (moved to the AutomationBench project (`automationbench-posttrain`, path `docs/research/verifiers-assessment-qualification/reward-candidate/execution-token-alignment-checkpoint.md`)).

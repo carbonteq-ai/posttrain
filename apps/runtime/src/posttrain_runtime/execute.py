@@ -34,7 +34,10 @@ from posttrain.common import (
 from posttrain.data import (
     DatasetLoadPlan,
     DatasetMaterialization,
+    asset_list_digest,
+    file_sha256,
     load_materialized_dataset,
+    read_manifest_assets,
     validate_materialized_dataset,
 )
 from posttrain.environment import (
@@ -1202,6 +1205,8 @@ def _verify_datasets(
     if not dataset_root.is_dir() or dataset_root.is_symlink():
         raise ContractError("job package dataset directory is missing")
     expected_files = {relative for lock in manifest.datasets for relative in (lock.package_path, lock.manifest_path)}
+    for lock in manifest.datasets:
+        expected_files.update(_locked_asset_files(root, lock))
     observed_files: set[str] = set()
     for path in dataset_root.rglob("*"):
         if path.is_symlink() or (not path.is_dir() and not path.is_file()):
@@ -1250,8 +1255,40 @@ def _verify_datasets(
             raise ContractError(f"packaged dataset manifest has invalid examples: {lock.seat_name}")
         if validate_materialized_dataset(data_path) != examples:
             raise ContractError(f"packaged dataset record count differs from its lock: {lock.seat_name}")
+        _verify_assets(root, lock)
         verified[lock.seat_name] = (lock, dataset_manifest)
     return verified
+
+
+def _locked_asset_files(root: Path, lock: DatasetPackageLock) -> set[str]:
+    """Asset files an image dataset's lock admits, after checking its manifest lists exactly the locked assets."""
+
+    if lock.assets_path is None:
+        return set()
+    dataset_manifest = _load_json_object(
+        _package_path(root, lock.manifest_path, "dataset manifest", prefix="datasets").read_bytes(),
+        f"dataset manifest {lock.seat_name}",
+    )
+    try:
+        records = read_manifest_assets(dataset_manifest)
+    except ContractError as error:
+        raise ContractError(f"packaged dataset assets are invalid: {lock.seat_name}: {error}") from error
+    if (
+        asset_list_digest(records) != lock.assets_digest
+        or len(records) != lock.assets_count
+        or sum(record.size for record in records) != lock.assets_bytes
+    ):
+        raise ContractError(f"packaged dataset asset list differs from its lock: {lock.seat_name}")
+    return {f"{lock.assets_path}/{record.sha256}" for record in records}
+
+
+def _verify_assets(root: Path, lock: DatasetPackageLock) -> None:
+    """Hash every packaged asset; its name is its digest."""
+
+    for relative in sorted(_locked_asset_files(root, lock)):
+        path = _package_path(root, relative, "dataset asset", prefix="datasets")
+        if path.is_symlink() or not path.is_file() or file_sha256(path) != path.name:
+            raise ContractError(f"packaged dataset asset differs from its digest: {lock.seat_name}: {path.name}")
 
 
 def _verify_digest_file(

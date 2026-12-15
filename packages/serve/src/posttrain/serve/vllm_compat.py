@@ -30,7 +30,7 @@ def apply_vllm_compatibility_patches() -> tuple[str, ...]:
     try:
         from vllm.v1.kv_cache_interface import (  # pyright: ignore[reportMissingImports]
             KVQuantMode,
-            TQFullAttentionSpec,
+            TQFullAttentionSpec,  # pyright: ignore[reportAttributeAccessIssue]  # absent from v0.35
             get_kv_quant_mode,
         )
     except ImportError:

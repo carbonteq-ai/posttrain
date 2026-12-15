@@ -356,7 +356,8 @@ class TrlPolicyEndpoint:
                 raise RuntimeError(f"policy engine logprob {index} is missing or non-finite")
             content.append(
                 {
-                    "token": f"token_id:{token_id}",
+                    # vLLM v0.35's /inference/v1/generate shape (numeric token id).
+                    "token_id": token_id,
                     "logprob": max(float(value), -9999.0),
                     "top_logprobs": [],
                 }

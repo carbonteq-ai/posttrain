@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import math
 from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import cast
 
 from .online_rl import EnvironmentRollout
 from .profiles import SAMPOSettings
@@ -37,6 +39,10 @@ class SAMPOAdvantages:
     sign_protected_turns: tuple[tuple[bool, ...], ...] = ()
     # anchor_fallback: turns grouped by their environment state key.
     fallback_anchor_turns: tuple[tuple[bool, ...], ...] = ()
+    # turn_advantage "potential": the potential-guided term per turn (already weighted) and the
+    # per-group weight beta * (1 - success rate) ** alpha.
+    potential_advantages: tuple[tuple[float, ...], ...] = ()
+    potential_weights: tuple[float, ...] = ()
 
     def hierarchy_evidence(self, step_advantage_weight: float) -> dict[str, tuple[float, int]]:
         """Per-update (mean, count) pairs that show where SAMPO's credit comes from.
@@ -47,12 +53,14 @@ class SAMPOAdvantages:
         a turn's credit is its own, and how many turns had anything to compare.
         """
 
+        # A turn's own credit is its return-based term plus any potential-guided or TD term.
+        potentials = self.potential_advantages or tuple((0.0,) * len(values) for values in self.turn_advantages)
         turns = [
-            (episode, turn, size)
-            for episode, turn_values, sizes in zip(
-                self.episode_advantages, self.turn_advantages, self.anchor_group_sizes, strict=True
+            (episode, turn + potential, size)
+            for episode, turn_values, potential_values, sizes in zip(
+                self.episode_advantages, self.turn_advantages, potentials, self.anchor_group_sizes, strict=True
             )
-            for turn, size in zip(turn_values, sizes, strict=True)
+            for turn, potential, size in zip(turn_values, potential_values, sizes, strict=True)
         ]
         evidence = {
             "train/rl/episode_advantage_abs_mean": (
@@ -92,6 +100,16 @@ class SAMPOAdvantages:
             evidence["train/rl/fallback_anchor_turn_fraction"] = (
                 sum(fallback_flags) / len(fallback_flags),
                 len(fallback_flags),
+            )
+        potential_values = [value for values in self.potential_advantages for value in values]
+        if potential_values:
+            evidence["train/rl/potential_advantage_abs_mean"] = (
+                math.fsum(abs(value) for value in potential_values) / len(potential_values),
+                len(potential_values),
+            )
+            evidence["train/rl/potential_weight_mean"] = (
+                math.fsum(self.potential_weights) / len(self.potential_weights),
+                len(self.potential_weights),
             )
         verified = [flag for flags in self.verified_turns for flag in flags]
         if verified:
@@ -217,10 +235,20 @@ def compute_sampo_advantages(
         for index, value in zip(indices, normalized, strict=True):
             episode[index] = value
 
+    progress = settings.turn_anchor == "progress"
     returns_by_rollout: list[list[float]] = []
+    rewards_by_rollout: list[list[float]] = []
     sparse_flags: list[bool] = []
     for rollout in rollouts:
         explicit = [turn.step_reward for turn in rollout.turns]
+        if progress and all(value is not None for value in explicit):
+            # The environment reports goal credit and harm debit outside turn_reward when they
+            # are per-turn outcomes; putting them back gives the same per-turn reward as its
+            # turn_reward channel, so only the grouping differs.
+            explicit = [
+                value + math.fsum(weight for _, weight in turn.goal_credits) - turn.harm_debit
+                for value, turn in zip(cast(list[float], explicit), rollout.turns, strict=True)
+            ]
         if all(value is None for value in explicit):
             rewards = [0.0] * len(explicit)
             rewards[-1] = rollout.reward
@@ -233,13 +261,18 @@ def compute_sampo_advantages(
             sparse_flags.append(False)
         else:
             raise ValueError("SAMPO step rewards must be either complete or entirely absent")
+        rewards_by_rollout.append(rewards)
         returns_by_rollout.append(_discounted_returns(rewards, settings.discount_gamma))
 
     anchors: dict[tuple[int, str], list[tuple[int, int, float]]] = defaultdict(list)
     fallback = settings.anchor_fallback == "environment-state"
     fallback_turns = [[False] * len(rollout.turns) for rollout in rollouts]
     for group_index, indices in enumerate(grouped_indices):
-        identities = anchor_identities([rollouts[index] for index in indices], fallback=fallback)
+        identities = (
+            progress_identities([rollouts[index] for index in indices])
+            if progress
+            else anchor_identities([rollouts[index] for index in indices], fallback=fallback)
+        )
         for rollout_index, turn_identities in zip(indices, identities, strict=True):
             returns = returns_by_rollout[rollout_index]
             for turn_index, (identity, value) in enumerate(zip(turn_identities, returns, strict=True)):
@@ -257,10 +290,54 @@ def compute_sampo_advantages(
             turn_advantages[rollout_index][turn_index] = value
             anchor_group_sizes[rollout_index][turn_index] = len(members)
 
+    potential_advantages = [[0.0] * len(rollout.turns) for rollout in rollouts]
+    potential_weights: list[float] = []
+    if settings.turn_advantage in {"potential", "td"}:
+        prior_strength = settings.potential_prior_strength
+        for group_index, indices in enumerate(grouped_indices):
+            members = {key: values for key, values in anchors.items() if key[0] == group_index}
+            # Position baseline: mean return of the group's turns at each turn index.
+            at_position: dict[int, list[float]] = defaultdict(list)
+            for rollout_index in indices:
+                for turn_index, value in enumerate(returns_by_rollout[rollout_index]):
+                    at_position[turn_index].append(value)
+            baseline = {position: math.fsum(values) / len(values) for position, values in at_position.items()}
+
+            potential = {key: _state_value(values, baseline, prior_strength) for key, values in members.items()}
+            identity_of: dict[tuple[int, int], tuple[int, str]] = {
+                (rollout_index, turn_index): key
+                for key, values in members.items()
+                for rollout_index, turn_index, _ in values
+            }
+            transitions: dict[tuple[int, str], list[tuple[int, int, float]]] = defaultdict(list)
+            for rollout_index in indices:
+                rewards = rewards_by_rollout[rollout_index]
+                for turn_index, reward in enumerate(rewards):
+                    current = identity_of[(rollout_index, turn_index)]
+                    following = (
+                        potential[identity_of[(rollout_index, turn_index + 1)]]
+                        if turn_index + 1 < len(rewards)
+                        else 0.0
+                    )
+                    delta = reward + settings.potential_gamma * following - potential[current]
+                    transitions[current].append((rollout_index, turn_index, delta))
+            success = [_succeeded(rollouts[index]) for index in indices]
+            weight = (
+                settings.potential_beta * (1.0 - sum(success) / len(success)) ** settings.potential_alpha
+                if settings.turn_advantage == "potential"
+                else settings.potential_beta
+            )
+            potential_weights.append(weight)
+            for values in transitions.values():
+                centred = _center_and_scale([delta for _, _, delta in values], settings.advantage_normalization)
+                for (rollout_index, turn_index, _), value in zip(values, centred, strict=True):
+                    potential_advantages[rollout_index][turn_index] = weight * value
+
     goal_advantages = [[0.0] * len(rollout.turns) for rollout in rollouts]
     verified_turns = [[False] * len(rollout.turns) for rollout in rollouts]
     sign_protected = [[False] * len(rollout.turns) for rollout in rollouts]
-    if settings.goal_credit in {"group-relative", "verified-sign"}:
+    # With progress anchors the goal weights and harm debits are already in the step rewards.
+    if not progress and settings.goal_credit in {"group-relative", "verified-sign"}:
         scale = settings.goal_credit_scale
         for indices in grouped_indices:
             # p_g: the share of the group's attempts in which some turn first achieved goal g.
@@ -290,18 +367,25 @@ def compute_sampo_advantages(
                     # A harm forces the sign negative, so a harmed turn is not one the rule protected.
                     verified_turns[rollout_index][turn_index] = bool(turn.goal_credits) and turn.harm_debit == 0
                     sign_protected[rollout_index][turn_index] = (total > 0) != (base > 0) and total != 0.0
-    elif any(turn.goal_credits or turn.harm_debit for rollout in rollouts for turn in rollout.turns):
+    elif not progress and any(turn.goal_credits or turn.harm_debit for rollout in rollouts for turn in rollout.turns):
         raise ValueError("SAMPO turns carry goal or harm credit but goal_credit is off")
 
+    if settings.turn_advantage == "td":
+        # The transition term replaces the return-based turn advantage.
+        turn_advantages = [[0.0] * len(rollout.turns) for rollout in rollouts]
     token_advantages: list[tuple[float, ...]] = []
     for rollout_index, rollout in enumerate(rollouts):
         values = [0.0] * len(rollout.completion_ids)
         for turn_index, turn in enumerate(rollout.turns):
-            combined = (
-                episode[rollout_index]
-                + settings.step_advantage_weight * turn_advantages[rollout_index][turn_index]
+            turn_part = (
+                settings.step_advantage_weight
+                * (turn_advantages[rollout_index][turn_index] + potential_advantages[rollout_index][turn_index])
                 + goal_advantages[rollout_index][turn_index]
             )
+            if settings.harm_turn_credit == "non_positive" and turn.harm_debit > 0:
+                # A harmful turn's own credit is at most minus its harm debit, whatever else it did.
+                turn_part = min(turn_part, -turn.harm_debit)
+            combined = episode[rollout_index] + turn_part
             values[turn.completion_start : turn.completion_end] = [combined] * (
                 turn.completion_end - turn.completion_start
             )
@@ -315,6 +399,12 @@ def compute_sampo_advantages(
         used_sparse_rewards=tuple(sparse_flags),
         goal_advantages=(tuple(tuple(values) for values in goal_advantages) if settings.goal_credit != "none" else ()),
         fallback_anchor_turns=(tuple(tuple(flags) for flags in fallback_turns) if fallback else ()),
+        potential_advantages=(
+            tuple(tuple(values) for values in potential_advantages)
+            if settings.turn_advantage in {"potential", "td"}
+            else ()
+        ),
+        potential_weights=tuple(potential_weights),
         verified_turns=(
             tuple(tuple(flags) for flags in verified_turns) if settings.goal_credit == "verified-sign" else ()
         ),
@@ -328,6 +418,49 @@ def compute_sampo_advantages(
             if selected
         ),
     )
+
+
+def progress_identities(rollouts: Sequence[EnvironmentRollout]) -> list[list[str]]:
+    """KnowGPO-style anchor of every turn: the progress its attempt had made before the turn.
+
+    The key is the set of manifest goals first reached in earlier turns plus the harm debit
+    incurred in them, so turns from different attempts that reached the same point by
+    different routes are compared with each other.
+    """
+
+    identities: list[list[str]] = []
+    for rollout in rollouts:
+        reached: set[str] = set()
+        harm = 0.0
+        keys: list[str] = []
+        for turn in rollout.turns:
+            keys.append(f"progress:{json.dumps(sorted(reached))}:harm={harm:.6f}")
+            reached.update(key for key, _ in turn.goal_credits)
+            harm += turn.harm_debit
+        identities.append(keys)
+    return identities
+
+
+def _state_value(values: Sequence[tuple[int, int, float]], baseline: dict[int, float], prior_strength: float) -> float:
+    """Mean return of a state's visits, shrunk towards the position baseline of those visits."""
+
+    total = math.fsum(value for _, _, value in values)
+    if prior_strength <= 0:
+        return total / len(values)
+    prior = math.fsum(baseline[turn_index] for _, turn_index, _ in values) / len(values)
+    return (total + prior_strength * prior) / (len(values) + prior_strength)
+
+
+def _succeeded(rollout: EnvironmentRollout) -> bool:
+    """Task success for PGPO's weight: the projected success component, else a positive reward."""
+
+    evidence = rollout.reward_evidence
+    if evidence is not None:
+        try:
+            return evidence.require_components(("success",))[0] >= 1.0
+        except Exception:  # noqa: BLE001 - projections without a success component
+            pass
+    return rollout.reward > 0
 
 
 def _discounted_returns(rewards: Sequence[float], gamma: float) -> list[float]:
@@ -351,4 +484,4 @@ def _center_and_scale(values: Sequence[float], normalization: str) -> list[float
     return [value / (scale + _EPSILON) for value in centered]
 
 
-__all__ = ["ZERO_CREDIT_TOLERANCE", "SAMPOAdvantages", "compute_sampo_advantages"]
+__all__ = ["ZERO_CREDIT_TOLERANCE", "SAMPOAdvantages", "compute_sampo_advantages", "progress_identities"]

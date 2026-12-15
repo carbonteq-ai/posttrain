@@ -344,6 +344,28 @@ Readable output includes the source layer, build key, content digest, record
 count, cache path, and whether the build was created or reused. `--json` exposes
 the same fields for automation.
 
+### Image datasets
+
+Supervised and preference messages may carry images as OpenAI `image_url`
+content parts. A materialized dataset stores each image once, content-addressed,
+as `assets/<sha256>` beside `data.jsonl`, and its messages refer to the image as
+`posttrain-asset:sha256:<sha256>`. The data digest therefore covers every image
+while `data.jsonl` stays small, and the manifest's `assets` section lists every
+file with its size and one digest over the sorted list.
+
+Sources hand images to materialization in two shapes, both rewritten to asset
+references: an inline `data:image/...;base64,...` URL, or, from a typed Python
+builder, a `file://` URL naming a file inside the builder's workspace
+(`context.workspace`). Writing image files there keeps large datasets out of the
+builder's JSON result; the workspace is removed once its images are stored.
+Remote URLs and other paths are refused. A builder that needs longer than the
+default 300 seconds sets `builder.timeout_seconds`, which does not change the
+dataset's identity.
+
+Job packaging copies the asset directory with the data, verifying every byte,
+and the dataset lock records the asset list's digest. The runtime admits exactly
+the locked files and hashes every asset before a job reads the dataset.
+
 ## Package ownership
 
 `posttrain.catalog` owns catalog-layer discovery, YAML decoding, explicit Python

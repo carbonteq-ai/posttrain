@@ -52,7 +52,7 @@ from posttrain.eval import (
 )
 from posttrain.eval.backends.verifiers import VerifiersRunResult
 from posttrain.eval.backends.verifiers.synchronization import TraceSyncStats
-from posttrain.eval.programs import AGENTIC_SMOKE, AUTOMATIONBENCH_PUBLIC, GENERAL_SMOKE
+from posttrain.eval.programs import GENERAL_SMOKE
 
 REVISION = "a" * 40
 
@@ -286,26 +286,6 @@ def test_verifiers_activation_digest_is_canonical() -> None:
 
     assert first.digest == second.digest
     assert first.to_payload()["kind"] == "verifiers-config"
-
-
-def test_agentic_and_domain_programs_share_the_native_port() -> None:
-    assert AGENTIC_SMOKE.kind == "general"
-    assert AGENTIC_SMOKE.environments[0].source.package == "automationbench-v1"
-    source = AGENTIC_SMOKE.environments[0].source
-    assert isinstance(source, EnvironmentSource)
-    assert source.repository == ("https://github.com/carbonteq-ai/verifiers-environments")
-    assert source.revision == ("d430dd87c8d6a37c0520acc3624d74f2de31659e")
-    assert source.subdirectory == "environments/automationbench_v1"
-    assert AGENTIC_SMOKE.environments[0].max_concurrent == 1
-    assert AUTOMATIONBENCH_PUBLIC.kind == "domain"
-    assert {item.category for item in AUTOMATIONBENCH_PUBLIC.environments} == {
-        "business-sales",
-        "business-marketing",
-        "business-operations",
-        "business-support",
-        "business-finance",
-        "business-hr",
-    }
 
 
 def test_evaluation_request_rejects_response_budget_at_context_limit() -> None:

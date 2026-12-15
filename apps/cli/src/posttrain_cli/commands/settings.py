@@ -11,7 +11,7 @@ from typing import Annotated, Any
 import typer
 from posttrain.advisor import HubModelReader, Task, review, suggest
 from posttrain.advisor.calculator import Hardware
-from posttrain.advisor.review import recommendation_payload
+from posttrain.advisor.review import OFFLOADED_TRAINER_GB, colocated_trainer_gb, recommendation_payload
 from posttrain.common import CatalogRef, ContractError, ExecutionTarget, ModelVariant
 
 from ..context import CliState
@@ -102,10 +102,17 @@ def register(app: typer.Typer) -> None:
         prompt_tokens: Annotated[int, typer.Option("--prompt-tokens")] = 4096,
         completion_tokens: Annotated[int, typer.Option("--completion-tokens")] = 1024,
         temperature: Annotated[float, typer.Option("--temperature")] = 1.0,
-        colocated_trainer_gb: Annotated[
+        trainer_gb_option: Annotated[
             float | None,
             typer.Option("--colocated-trainer-gb", help="memory a colocated trainer keeps during rollouts"),
         ] = None,
+        trainer_offload: Annotated[
+            bool,
+            typer.Option(
+                "--trainer-offload",
+                help="the colocated TRL trainer moves to CPU during rollouts (runtime.parameter_offload)",
+            ),
+        ] = False,
         reproducible: Annotated[bool, typer.Option("--reproducible", help="require batch-invariant logprobs")] = False,
         lora_rank: Annotated[int | None, typer.Option("--lora-rank")] = None,
         kv_cache_dtype: Annotated[str, typer.Option("--kv-cache-dtype", help="auto, or a TurboQuant format")] = "auto",
@@ -156,18 +163,25 @@ def register(app: typer.Typer) -> None:
         )
         if purpose not in _PURPOSES:
             raise ContractError("--purpose must be rollout, eval, screen or judge")
+        architecture = reader(variant.base.repo_id, variant.base.revision)
+        trainer_gb, offloaded_from = trainer_gb_option, None
+        if trainer_offload:
+            if purpose != "rollout":
+                raise ContractError("--trainer-offload applies to a colocated rollout engine (--purpose rollout)")
+            offloaded_from = trainer_gb_option or colocated_trainer_gb(architecture, prompt_tokens + completion_tokens)
+            trainer_gb = OFFLOADED_TRAINER_GB
         task = Task(
             purpose,  # type: ignore[arg-type]
             concurrency,
             prompt_tokens,
             completion_tokens,
             temperature,
-            colocated_trainer_gb=colocated_trainer_gb,
+            colocated_trainer_gb=trainer_gb,
+            trainer_offloaded_from_gb=offloaded_from,
             reproducible_logprobs=reproducible,
             lora_rank=lora_rank,
             kv_cache_dtype=kv_cache_dtype,
         )
-        architecture = reader(variant.base.repo_id, variant.base.revision)
         payload = recommendation_payload(variant.id, hardware, task, suggest(hardware, architecture, task))
         emit(state, payload, _render(payload))
 

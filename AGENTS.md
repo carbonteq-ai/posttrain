@@ -77,16 +77,9 @@ authority.
   there; keep project selections, job policy, and reporting here. Derive the
   active fork SHA from `packages/train/pyproject.toml` and `uv.lock` because
   prose documentation can lag a pin update.
-- `../automationbench` is the CarbonTeq AutomationBench compatibility fork. Its
-  `origin` is `carbonteq-ai/AutomationBench` and its `upstream` is
-  `zapier/AutomationBench`. Keep the Python compatibility declaration and any
-  generally reusable benchmark fixes there; keep environment selection,
-  category budgets, GRPO policy, and trace presentation in this repository.
-  The Verifiers adapter is maintained in the external
-  `carbonteq-ai/verifiers-environments` repository under
-  `environments/automationbench_v1`; pin its full repository commit in the
-  framework catalogs, dependency constraints, and lockfiles. Do not recreate
-  the adapter under this framework repository.
+- AutomationBench work (its compatibility fork, environment selections,
+  experiments and evidence) lives in the `../automationbench-posttrain` project,
+  which consumes Posttrain; see `docs/tooling/automationbench/README.md`.
 - `../verl-upstream` is the current veRL candidate-fork checkout. Generic
   trainer, FSDP, rollout-lifecycle, and model-runtime fixes belong there;
   Qwen-only qualification policy, environment selections, and run evidence

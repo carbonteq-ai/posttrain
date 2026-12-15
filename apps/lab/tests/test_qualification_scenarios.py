@@ -17,7 +17,7 @@ def test_scenarios_round_trip_as_data_only_manifests() -> None:
 
 
 def test_online_scenario_requires_environment_and_rollout_inference() -> None:
-    scenario = scenario_by_id("automationbench-qwen35-08b-grpo-10")
+    scenario = scenario_by_id("gsm8k-qwen35-08b-grpo-15")
 
     with pytest.raises(ValueError, match="requires one environment"):
         replace(scenario, environment_ref=None, dataset_ref="datasets/example@1")
@@ -26,7 +26,7 @@ def test_online_scenario_requires_environment_and_rollout_inference() -> None:
 
 
 def test_algorithm_qualification_cannot_shrink_below_ten_updates() -> None:
-    scenario = scenario_by_id("automationbench-qwen35-08b-grpo-10")
+    scenario = scenario_by_id("gsm8k-qwen35-08b-grpo-15")
 
     with pytest.raises(ValueError, match="below the acceptance minimum"):
         replace(scenario, update_budget=9)
@@ -69,5 +69,5 @@ def test_evaluation_scenario_rejects_optimizer_budget() -> None:
 
 
 def test_unknown_scenario_lists_valid_choices() -> None:
-    with pytest.raises(ValueError, match="automationbench-qwen35-08b-grpo-10"):
+    with pytest.raises(ValueError, match="gsm8k-qwen35-08b-grpo-15"):
         scenario_by_id("missing")

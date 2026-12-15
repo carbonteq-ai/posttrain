@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import cast
 
@@ -16,17 +17,17 @@ from posttrain.train import (
     SFTRequest,
 )
 from posttrain_lab.catalog import (
-    AUTOMATIONBENCH_ZAPIER_GRPO,
-    QWEN35_AUTOMATIONBENCH_GRPO_MTP,
-    QWEN35_AUTOMATIONBENCH_TRL_LORA_THINKING,
+    QWEN35_GRPO_MTP,
+    QWEN35_TRL_LORA,
     QWEN35_TRL_QLORA,
-    QWEN_35_08B_BF16,
-    QWEN_AUTOMATIONBENCH_GRPO_MTP_VLLM,
+    QWEN_35_2B_BF16,
+    QWEN_GRPO_MTP_VLLM,
 )
 from posttrain_lab.data import GSM8KSupervisedSource
 from posttrain_lab.data import gsm8k as gsm8k_data
 from posttrain_lab.environments.gsm8k_grpo import _final_answer_conciseness
 from posttrain_lab.jobs import (
+    GSM8K_TRAINING_ROLLOUTS,
     grpo_job_inputs,
     training_inputs,
 )
@@ -108,41 +109,45 @@ def test_training_run_config_preserves_model_and_data_identity(monkeypatch) -> N
 
 
 def test_grpo_job_config_records_environment_and_generation_policy() -> None:
+    environment = replace(
+        GSM8K_TRAINING_ROLLOUTS.environment("gsm8k-train-candidates"),
+        parameters={"sampling_seed": 0},
+        reward_components=("reward", "final_answer_conciseness"),
+    )
     request = GRPORequest(
-        policy=QWEN_35_08B_BF16,
+        policy=QWEN_35_2B_BF16,
         bridge=cast(
             EnvironmentRolloutBridge,
             SimpleNamespace(
                 dataset=RolloutDataset(
-                    "automationbench/simple",
-                    AUTOMATIONBENCH_ZAPIER_GRPO.revision,
+                    "gsm8k/train",
+                    environment.revision,
                     (RolloutExample("train/000000", "task", {}),),
                 )
             ),
         ),
-        environment=AUTOMATIONBENCH_ZAPIER_GRPO,
-        settings=QWEN35_AUTOMATIONBENCH_GRPO_MTP,
-        training=QWEN35_AUTOMATIONBENCH_TRL_LORA_THINKING,
-        inference=QWEN_AUTOMATIONBENCH_GRPO_MTP_VLLM,
+        environment=environment,
+        settings=QWEN35_GRPO_MTP,
+        training=QWEN35_TRL_LORA,
+        inference=QWEN_GRPO_MTP_VLLM,
     )
 
     inputs = grpo_job_inputs(request)
-    assert inputs["environment_id"] == "automationbench-zapier-simple-grpo"
-    assert inputs["environment_package"] == "automationbench-v1"
-    assert inputs["environment_domains"] == "simple"
-    assert inputs["environment_sampling_seed"] == 17
-    assert inputs["environment_toolset"] == "zapier"
+    assert inputs["environment_id"] == "gsm8k-train-candidates"
+    assert inputs["environment_package"] == "gsm8k-v1"
+    assert inputs["environment_sampling_seed"] == 0
+    assert inputs["environment_reward_components"] == "reward,final_answer_conciseness"
     assert "task_indices" not in inputs
     assert "dataset_id" not in inputs
-    assert inputs["grpo_num_generations"] == 8
+    assert inputs["grpo_num_generations"] == 2
     assert inputs["grpo_temperature"] == 1.0
-    assert inputs["grpo_top_p"] == 0.95
+    assert inputs["grpo_top_p"] == 1.0
     assert inputs["rollout_engine"] == "vllm"
     assert inputs["rollout_sleep_during_optimization"] is True
     assert inputs["rollout_skip_multimodal_profiling"] is True
     assert inputs["rollout_vllm_weight_sync_mode"] == "lora"
     assert inputs["rollout_speculative_method"] == "mtp"
-    assert inputs["reasoning_mode"] == "thinking"
+    assert inputs["reasoning_mode"] == "off"
 
 
 def test_grpo_shaping_requires_native_final_answer_format_and_rewards_concision() -> None:

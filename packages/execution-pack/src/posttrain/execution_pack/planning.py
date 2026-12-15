@@ -60,6 +60,7 @@ _KIND_PROFILES: Mapping[str, JobKindProfile] = {
     "train.gdpo": "online-rl",
     "train.capo": "online-rl",
     "train.distill": "online-rl",
+    "train.self_distill": "online-rl",
     "eval.general": "eval",
     "eval.domain": "eval",
     "serve.benchmark": "serve",

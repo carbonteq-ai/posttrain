@@ -12,6 +12,7 @@ from typing import Literal
 
 from posttrain.common import EPISODE_ENDINGS, EpisodeEnding, episode_ending
 
+from .profiles import SAMPOSettings
 from .requests import CAPORequest, GDPORequest, GRPORequest, SAMPORequest
 
 type GRPOBackendProduct = Literal["trl", "verl"]
@@ -68,7 +69,7 @@ class GRPOObservationFeatures:
     decoupled_rollout: bool = False
     asynchronous_rollout: bool = False
     speculative_rollout_enabled: bool = False
-    """Any drafting method (MTP, DSpark, Uno, ...): vLLM reports the same speculative counters."""
+    """Any drafting method (MTP, DSpark, DFlash, ...): vLLM reports the same speculative counters."""
     quantized_kv_cache: bool = False
     tool_environment: bool = False
     active_sampling_rounds: int = 0
@@ -101,7 +102,10 @@ class GRPOObservationFeatures:
 
 
 def _active_sampling_rounds(request: GRPORequest | SAMPORequest | GDPORequest | CAPORequest) -> int:
-    active_sampling = getattr(request.settings, "active_sampling", None)
+    settings = request.settings
+    active_sampling = (
+        settings.refill_sampling if isinstance(settings, SAMPOSettings) else getattr(settings, "active_sampling", None)
+    )
     return int(active_sampling.max_candidate_batches) if active_sampling is not None else 0
 
 
@@ -308,6 +312,10 @@ _CANONICAL_PASSTHROUGH = frozenset(
         "train/rl/clip_fraction",
         "train/rl/clip_fraction_low",
         "train/rl/clip_fraction_high",
+        "train/rl/policy_log_ratio_abs_mean",
+        "train/rl/policy_log_ratio_min",
+        "train/rl/policy_log_ratio_max",
+        "train/rl/policy_ratio_segments",
         "train/rl/dynamic_sampling_candidate_batches",
         "train/rl/dynamic_sampling_retained_fraction",
         "train/rl/active_sampling_generation_rounds",

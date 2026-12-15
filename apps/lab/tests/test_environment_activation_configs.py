@@ -95,7 +95,8 @@ def test_every_verifiers_environment_config_validates_against_the_pinned_verifie
     pinned_verifiers_validation: Any,
 ) -> None:
     environments = _verifiers_environments()
-    assert len(environments) > 50
+    # AutomationBench configs moved to automationbench-posttrain; 36 remain.
+    assert len(environments) > 30
 
     failures: dict[str, str] = {}
     for environment_id, config in environments:

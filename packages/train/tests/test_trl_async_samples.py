@@ -1,6 +1,7 @@
 import queue
 from collections import defaultdict
 from dataclasses import replace
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -15,8 +16,7 @@ from posttrain.train.backends.trl.async_samples import (
     project_async_group,
 )
 from posttrain.train.online_rl import EnvironmentRollout
-from trl.experimental.async_grpo.async_grpo_trainer import RolloutQueueDataset
-from trl.experimental.async_grpo.async_rollout_worker import RolloutSample
+from trl.trainer.async_grpo_trainer import RolloutQueueDataset, RolloutSample
 
 
 def record(
@@ -55,9 +55,12 @@ def test_projects_exact_tokens_masks_logprobs_and_native_type():
     )
 
     assert all(isinstance(sample, RolloutSample) for sample in samples)
-    assert samples[0].input_ids == [10, 11, 20, 21, 22]
-    assert samples[0].completion_mask == [0, 0, 1, 0, 1]
-    assert samples[0].old_log_probs == [0.0, 0.0, -0.2, 0.0, -0.4]
+    assert samples[0].input_ids.tolist() == [10, 11, 20, 21, 22]
+    assert samples[0].completion_mask.tolist() == [0, 0, 1, 0, 1]
+    assert samples[0].old_log_probs.tolist() == pytest.approx([0.0, 0.0, -0.2, 0.0, -0.4])
+    # No sampler candidate sets or top-k log-probs come from Verifiers rollouts.
+    assert samples[0].sampling_mask == [[]] * 5
+    assert samples[0].sampler_ids.shape == samples[0].sampler_log_probs.shape == (5, 0)
     assert samples[0].model_version == 4
     assert samples[0].advantage == 1.25
     assert samples[0].metrics == {
@@ -96,7 +99,7 @@ def test_rejects_group_before_publishing_any_partial_samples(records, advantages
 def test_native_queue_consumer_drops_stale_sample_and_yields_fresh_sample(monkeypatch):
     # The native logger expects a trainer-created Accelerate state. Keep this
     # unit test focused on the real queue consumer's filtering behavior.
-    monkeypatch.setattr("trl.experimental.async_grpo.async_grpo_trainer.logger", Mock())
+    monkeypatch.setattr("trl.trainer.async_grpo_trainer.logger", Mock())
     stale = project_async_group((record("old", version=1),), (0.5,), group_id=1, expected_group_size=1)[0]
     fresh = project_async_group((record("new", version=4),), (0.75,), group_id=2, expected_group_size=1)[0]
     rollout_queue: queue.Queue = queue.Queue()
@@ -109,17 +112,19 @@ def test_native_queue_consumer_drops_stale_sample_and_yields_fresh_sample(monkey
         check_health_fn=lambda _: None,
         stale_after_s=10.0,
         metrics=metrics,
+        dropped_groups=set(),
+        token_allowance=SimpleNamespace(value=0),
         max_staleness=2,
         poll_interval_s=0.01,
     )
 
     yielded = next(iter(dataset))
 
-    assert yielded["input_ids"] == fresh.input_ids
-    assert yielded["completion_mask"] == fresh.completion_mask
-    assert yielded["old_log_probs"] == fresh.old_log_probs
+    assert yielded["input_ids"] is fresh.input_ids
+    assert yielded["completion_mask"] is fresh.completion_mask
+    assert yielded["old_log_probs"] is fresh.old_log_probs
     assert yielded["advantage"] == 0.75
-    assert metrics["sample/dropped_stale_total"] == [1.0]
+    assert metrics["sample/dropped_stale_count"] == [1.0]
 
 
 def test_episode_may_span_updates_while_staleness_uses_group_start_version():

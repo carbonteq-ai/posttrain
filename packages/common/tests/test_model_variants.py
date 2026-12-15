@@ -90,3 +90,11 @@ def test_qwen_thinking_renderer_contract_is_explicit() -> None:
     assert QWEN35_THINKING_RENDERER_CONTRACT.conversation.reasoning_mode("thinking").kwargs() == {
         "enable_thinking": True
     }
+
+
+def test_lfm25_vl_renders_with_the_repository_chat_template() -> None:
+    from posttrain.common.variants import LFM25_VL_RENDERER_CONTRACT, RENDERER_CONTRACTS
+
+    assert RENDERER_CONTRACTS["lfm2.5-vl@1"] is LFM25_VL_RENDERER_CONTRACT
+    assert LFM25_VL_RENDERER_CONTRACT.model_family == "lfm2.5"
+    assert LFM25_VL_RENDERER_CONTRACT.conversation.chat_template.source == "tokenizer"

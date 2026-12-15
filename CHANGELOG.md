@@ -9,6 +9,182 @@ Series overviews: [v0.4 release notes](docs/releases/v0.4.md) and
 
 ## Unreleased
 
+### Added
+
+- `train.sft` trains LoRA adapters on image-and-text conversations for models that declare image input (Qwen3.5,
+  Gemma 4).
+  Images are OpenAI `image_url` content parts. Materialization stores each image once as `assets/<sha256>` beside
+  `data.jsonl` and rewrites the part to `posttrain-asset:sha256:<sha256>`, so the dataset digest covers every image
+  while `data.jsonl` stays small; sources supply images as `data:` URLs or, from typed builders, as `file://` URLs
+  inside the builder workspace. Job packaging copies and verifies the assets, the dataset lock records their list
+  digest, and the runtime admits exactly the locked files. The renderer expands images with the model's processor at
+  its pinned
+  revision; the trainer loads the multimodal model class, keeps LoRA on the language model, never supervises image
+  placeholder tokens, refuses image examples longer than `max_length`, and rebuilds pixel tensors per batch,
+  checking each batch's image placeholders against its image features.
+  `train/data/images` and `train/data/image_tokens` report what was trained on.
+- `SupervisedExample.image_count`, `SupervisedDataset.modalities`, `posttrain.data.message_image_parts` and the asset
+  helpers (`dataset_asset_root`, `resolve_asset_url`, `read_manifest_assets`, `asset_list_digest`).
+- SFT backend option `drop_rows_over_max_length`: leave out examples longer than `loop.max_length` instead of
+  truncating text or refusing images, reported as `train/data/dropped_examples` and an `sft_examples_dropped` event.
+- Typed dataset builders accept `builder.timeout_seconds` (default 300), outside the dataset's identity.
+- Renderer contract `lfm2.5-vl@1` for LFM2.5-VL: the model repository's own chat template, which carries image parts
+  (the packaged LFM2.5 tool-chat templates serialize non-string content as JSON).
+
+### Changed
+
+- TRL training loads every model family through `AutoModelForCausalLM`.
+  Transformers already resolves Gemma 4 to its multimodal class, so the Gemma 4
+  special case is gone and each family loads the same class as before.
+- Supervised and preference messages refuse image parts that are not base64 data URLs or packaged asset references,
+  and materialized datasets never store inline images. This is breaking for
+  data that carried remote or path images: `supervised_from_verifiers` and the Hugging Face adapter previously kept
+  such parts and training silently ignored them; the dataset now fails to load and names the example.
+- `train.sft` refuses an image dataset for a model without image capability or with a QLoRA or full update, and
+  `train.dpo` refuses preference
+  examples with images, instead of silently training on the text.
+- The supervised job-kind image gains torchvision, which the Qwen3.5 and Gemma 4 processors need.
+
+### Fixed
+
+- TRL `train.distill`: the IW-OPD advantage compares the teacher with the trainer's own student log-probs. It used the
+  ones vLLM records, which are normalized over the tokens top-p and top-k leave, so with either filter on every
+  advantage was biased downwards. Losses and `iw_opd/*` metrics are not comparable with earlier filtered runs.
+- TRL `train.distill` rollouts: the policy gateway passed `num_generations`, which GRPO's trainer takes since TRL 1.20
+  but `IWOPDTrainer` does not, so every on-policy distillation job on 0.5.0 and 0.5.1 failed on its first rollout.
+
+## 0.5.1 - 2026-12-11
+
+Agentic RL correctness. Two Posttrain GRPO runs from a trained adapter had silently
+trained the base model; this release refuses that, fixes the reward, advantage and
+credit maths found by an audit of those runs, and removes a per-step LoRA reload in
+the TRL fork that dominated rollout time.
+
+### Fixed
+
+- A start adapter must load completely: `load_peft_adapter` translates layer names
+  that differ only by the vision-language `language_model` segment (a Qwen3.5
+  adapter trained on the vision-language class matched no module of the causal-LM
+  model) and raises if any adapter weight does not land. PEFT only warned and kept
+  a fresh LoRA, so training continued the base model instead of the adapter.
+- TRL fork `1.20.0.dev4`: generation requests no longer carry
+  `LoRARequest(load_inplace=True)`, which made vLLM reload the training adapter on
+  every model step (45-89% of the engine loop during collection).
+- SAMPO rollouts carry projected reward evidence, so SAMPO can read reward
+  components; a SAMPO request may select per-turn goal and harm outcomes for
+  progress anchors.
+- SAMPO telemetry counts TD and potential-guided credit in the turn credit share.
+
+### Added
+
+- GRPO step reward for thinking efficiency: `GRPOSettings.length_bonus` gives a
+  fixed bonus to the shortest eligible attempt (for example the shortest safe
+  success by thinking tokens) in each prompt group, and
+  `GRPOSettings.outcome_reward` weights named reward-projection components in
+  place of the environment scalar. A new standard definition
+  `train/grpo-projected@1` binds the `reward_projection` seat they read. Runs
+  report `train/rl/length_bonus/*` metrics. TRL only; veRL rejects them.
+- Gated outcome terms: `OutcomeReward.gates` counts a weighted component only when
+  its bounds admit the attempt (for example partial credit only without harm).
+- `GRPOSettings.min_group_spread` and Posttrain-built GRPO advantages
+  (`group_rewards.grpo_group_advantages`, TRL's construction) for projected
+  rewards; groups whose rewards span less than the threshold get advantage 0.
+- SAMPO ranks the same shaped episode reward as GRPO (`outcome_reward`,
+  `length_bonus`); `SAMPOSettings.policy_ratio: token` selects GiGPO's per-token
+  ratio; `refill_groups: false` trains every generated group as GRPO does.
+- SAMPO turn credit: `turn_anchor: progress` groups turns by the goals reached and
+  harm incurred before them (KnowGPO); `turn_advantage: potential` adds PGPO's
+  potential-guided term and `turn_advantage: td` uses transition credit only, so
+  the outcome is not counted twice; `potential_prior_strength` shrinks rarely
+  visited state values; `harm_turn_credit: non_positive` keeps a harmful turn's
+  credit at or below minus its harm debit.
+
+## 0.5.0 - 2026-12-09
+
+A stack refresh to torch 2.14, vLLM v0.35, TRL 1.20 and veRL 0.10. It adds a
+multi-turn self-distillation (SDPO) job. AutomationBench experiments move to
+their own project.
+
+### Added
+
+- `train.self_distill`: multi-turn SDPO through the TRL fork's
+  `MultiTurnSDPOTrainer`. Teacher-context providers receive the native trace
+  and the decoded action text of chain segments. The base catalog carries a
+  Qwen3.5-0.8B self-distillation smoke selection
+  (`qwen3.5-0.8b/self-distill-smoke-v1`).
+- An 8 GB variant of the veRL release qualification
+  (`training/qwen3.5-0.8b-verl-grpo-capsule-lora-8gb@2`). It uses a 256 MB
+  weight-sync bucket and FSDP parameter and optimizer offload.
+- TRL trainer parameter offload: `runtime.parameter_offload` and
+  `runtime.optimizer_offload` (the keys veRL already uses) move a GRPO-family
+  or self-distillation trainer's parameters and optimizer state to CPU while
+  its colocated vLLM engine holds the KV cache, and back when the engine
+  sleeps, so the rollout KV budget can grow by the freed memory. Requests
+  reject it without a colocated, sleeping, batch-mode vLLM rollout, with QLoRA,
+  with more than one process, or for techniques without a rollout engine.
+  `posttrain settings suggest` sizes the KV cache against the offloaded
+  remainder (`--trainer-offload` for ad-hoc use). Copies are bucketed per
+  dtype on a dedicated CUDA stream and overlap vLLM's weights wake; restoring
+  blocks the host about 10 ms. Qualified on an 8 GB card with Qwen3.5-0.8B
+  LoRA GRPO: a 6.1x larger KV cache at the same step time, grad norms and
+  sampler-trainer log-prob gap as the resident trainer.
+- DFlash speculative rollouts in the TRL GRPO path, with a drafter pinned by
+  repository and full commit (as for DSpark); serve requires a draft model for
+  DFlash too. Qualified with LFM2.5-1.2B on an 8 GB card: two updates with
+  nonzero gradients and 17.7% draft acceptance.
+- The release ledger records the workspace vLLM fork (`vllm-workspace`). It
+  cross-checks the serve and train pins, the source archive and the
+  precompiled binary wheel against `Dockerfile.vllm`.
+
+### Changed
+
+- torch 2.14 across the runtime images. The causal-conv1d wheel is rebuilt as
+  `1.7.0+cu130torch2.14`.
+- vLLM fork `carbonteq-v0.35.0.post1` (from `0.29.1.dev4`). It brings faster
+  DFlash speculative decoding and Qwen3.5 Gated-DeltaNet kernels, and fixes
+  int32 offset overflows in long-context Qwen3.5 prefill. Images install it as
+  a Git source over the upstream precompiled wheel, so the lock records
+  `0.35.0.post1+precompiled`.
+- TRL fork `1.20.0.dev3` (from `1.12.0.post14`).
+- veRL fork `carbonteq-v0.10.0.post1` on torch 2.14 and vLLM v0.35. The veRL
+  job kind repins to it, and the adapter selects unfused kernels for veRL 0.10.
+- Verifiers `0.3.2.dev111`, with Trackio `0.31.5.post14.dev36` and renderers
+  `0.1.12.post1.dev4` fork builds for vLLM v0.35.
+- Environments `verifiers-environments@494b9122`. Every package selects
+  Verifiers `b735637e`: `automationbench-v1` 0.5.2, `gsm8k-v1` 0.3.3, the
+  others 0.1.3. Packages accept datasets 5. Older environment commits pinned
+  an earlier Verifiers, so jobs failed to pack with "conflicting URLs for
+  package verifiers".
+- The settings advisor judges vLLM rules by the runtime that actually runs.
+- The runtime images are republished for 0.5.0, including the veRL
+  `online-rl-verl-py313` kind.
+
+### Removed
+
+- AutomationBench experiments, gates, work packages and remaining code. They
+  now live in the separate `automationbench-posttrain` project. The base
+  catalog keeps the AutomationBench environment and inference selections as
+  examples.
+
+### Fixed
+
+- The CLI runs on Typer 0.29, which removed `Option(click_type=...)`: a fresh
+  install resolved Typer 0.29 and every command failed to start. Fixed option
+  choices (`--template`, `--mode`, `--format`, `--default-provider`) are
+  `Literal` types, which Typer 0.25 through 0.29 validate and list the same way.
+- TRL GRPO rollouts on TRL 1.20: the policy gateway called
+  `GRPOTrainer._generate_single_turn` with the 1.12 signature, so every
+  episode failed with a 502. It now passes `num_generations` and reads the
+  three-value result.
+- TRL fork `1.20.0.dev3`: the colocated actor/sampler parity probe called a
+  method the 1.20 port had renamed and raised `AttributeError` on every step.
+- Harness failure messages keep their final exception line; they were cut at
+  700 characters from the start.
+- The veRL release gate compares vLLM against the precompiled runtime version
+  that the lock records.
+- The async policy gateway tests skip when `aiohttp` is absent. Datasets 5 no
+  longer installs it transitively. The `trl-vllm` extra declares it.
+
 ## 0.4.16 - 2026-10-08
 
 A release that installs outside CarbonTeq's network, AutomationBench

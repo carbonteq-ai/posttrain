@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 from collections.abc import Sequence
 from dataclasses import asdict
 from typing import Any, Literal, cast
@@ -47,8 +48,6 @@ class TrlPolicyGenerator:
             "verifiers-train-client" if getattr(settings, "policy_updates", None) is not None else "strict"
         )
         if retain_generation_logprobs:
-            import inspect
-
             if "return_generation_logprobs" not in inspect.signature(trainer._generate_single_turn).parameters:  # noqa: SLF001
                 raise ValueError("selected TRL generator cannot retain native sampled log probabilities")
         self._lock = asyncio.Lock()
@@ -159,6 +158,9 @@ class TrlPolicyGenerator:
             self._flush_task = asyncio.create_task(self._flush_pending())
         return await future
 
+    def _accepts_num_generations(self) -> bool:
+        return "num_generations" in inspect.signature(self._trainer._generate_single_turn).parameters  # noqa: SLF001
+
     async def _flush_pending(self) -> None:
         # Let concurrently scheduled environment turns reach the queue before
         # issuing the synchronous trainer call.
@@ -185,13 +187,20 @@ class TrlPolicyGenerator:
                     # entire generation. Keep GPU calls serialized, but move the
                     # blocking boundary to one worker thread so environment work
                     # and late-turn admission remain live.
-                    completion_ids, logprobs = await asyncio.to_thread(
+                    # TRL 1.20: (prompt_ids, images, multimodal_fields,
+                    # num_generations) -> (completion_ids, logprobs,
+                    # sampling_mask). Each queued prompt is one episode turn,
+                    # so it asks for exactly one completion. IWOPDTrainer
+                    # always samples one and takes no num_generations.
+                    generated = await asyncio.to_thread(
                         self._trainer._generate_single_turn,  # noqa: SLF001 - pinned adapter
                         [list(prompt_ids) for prompt_ids, _future in active],
                         None,
                         {},
+                        **({"num_generations": 1} if self._accepts_num_generations() else {}),
                         **({"return_generation_logprobs": True} if self._retain_generation_logprobs else {}),
                     )
+                    completion_ids, logprobs = generated[0], generated[1]
                 if len(completion_ids) != len(active):
                     raise RuntimeError(
                         f"the policy generator returned {len(completion_ids)} completions for {len(active)} prompts"

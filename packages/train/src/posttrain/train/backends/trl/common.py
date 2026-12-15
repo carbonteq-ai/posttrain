@@ -45,6 +45,7 @@ def framework_imports() -> dict[str, Any]:
         from transformers import (
             AutoModelForCausalLM,
             AutoModelForMultimodalLM,
+            AutoProcessor,
             AutoTokenizer,
             BitsAndBytesConfig,
             TrainerCallback,
@@ -62,6 +63,7 @@ def framework_imports() -> dict[str, Any]:
         "prepare_model_for_kbit_training": prepare_model_for_kbit_training,
         "AutoModelForCausalLM": AutoModelForCausalLM,
         "AutoModelForMultimodalLM": AutoModelForMultimodalLM,
+        "AutoProcessor": AutoProcessor,
         "AutoTokenizer": AutoTokenizer,
         "BitsAndBytesConfig": BitsAndBytesConfig,
         "TrainerCallback": TrainerCallback,
@@ -81,8 +83,10 @@ def vllm_rollout_options(
         if not isinstance(speculative, Mapping):
             raise ValueError("TRL rollout speculative_config must be a mapping")
         method = speculative.get("method")
-        if method not in {"mtp", "uno", "dspark"}:
-            raise ValueError("TRL supports only native MTP, Uno, or DSpark speculative rollout")
+        if method == "uno":
+            raise ValueError("Uno speculative rollout was removed with the vLLM v0.35 fork (Posttrain 0.5.0)")
+        if method not in {"mtp", "dspark", "dflash"}:
+            raise ValueError("TRL supports only native MTP, DSpark or DFlash speculative rollout")
         count = speculative.get("num_speculative_tokens")
         if not isinstance(count, int) or isinstance(count, bool) or count < 1:
             raise ValueError("TRL speculative num_speculative_tokens must be a positive integer")
@@ -90,10 +94,8 @@ def vllm_rollout_options(
             if not model.capabilities.mtp:
                 raise ValueError(f"model variant {model.id!r} does not declare MTP capability")
             speculative = _resolve_speculative_assistant(model, speculative)
-        elif method == "dspark":
-            _require_pinned_drafter(speculative)
         else:
-            speculative, _ = _resolve_uno_adapter(speculative)
+            _require_pinned_drafter(speculative, "DSpark" if method == "dspark" else "DFlash")
 
     values: dict[str, Any] = {}
     if engine.get("text_only"):
@@ -168,8 +170,8 @@ def vllm_rollout_options(
     return dict(speculative) if isinstance(speculative, Mapping) else None, values or None
 
 
-def _require_pinned_drafter(speculative: Mapping[str, JsonValue]) -> None:
-    """Require a DSpark drafter named by repository and immutable commit.
+def _require_pinned_drafter(speculative: Mapping[str, JsonValue], name: str) -> None:
+    """Require a DSpark or DFlash drafter named by repository and immutable commit.
 
     The target verifies every drafted token, so the drafter changes speed but
     never the sampled tokens; pinning it keeps that speed reproducible.
@@ -177,57 +179,9 @@ def _require_pinned_drafter(speculative: Mapping[str, JsonValue]) -> None:
     drafter = speculative.get("model")
     revision = speculative.get("revision")
     if not isinstance(drafter, str) or drafter.count("/") != 1:
-        raise ValueError("TRL DSpark speculative rollout requires model as an owner/repository string")
+        raise ValueError(f"TRL {name} speculative rollout requires model as an owner/repository string")
     if not isinstance(revision, str) or _COMMIT_SHA.fullmatch(revision) is None:
-        raise ValueError("TRL DSpark speculative revision must be a full 40-character commit SHA")
-
-
-def _resolve_uno_adapter(
-    speculative: Mapping[str, JsonValue],
-) -> tuple[Mapping[str, JsonValue | str], int]:
-    """Resolve and validate one immutable Uno adapter for vLLM's LoRA loader."""
-
-    adapter = speculative.get("uno_adapter")
-    revision = speculative.get("uno_adapter_revision")
-    mask_token_id = speculative.get("uno_mask_token_id")
-    noise_mode = speculative.get("uno_noise_mode", "random_uniform")
-    if not isinstance(adapter, str) or not adapter.strip():
-        raise ValueError("TRL Uno speculative rollout requires uno_adapter")
-    if isinstance(mask_token_id, bool) or not isinstance(mask_token_id, int) or mask_token_id < 2:
-        raise ValueError("TRL Uno uno_mask_token_id must be an integer greater than one")
-    if noise_mode not in {"mask", "random_uniform"}:
-        raise ValueError("TRL Uno uno_noise_mode must be 'mask' or 'random_uniform'")
-    adapter_path = Path(adapter)
-    if adapter_path.exists():
-        resolved_path = adapter_path.resolve()
-    else:
-        if adapter.count("/") != 1:
-            raise ValueError("TRL Uno uno_adapter must be a local path or owner/repository string")
-        if not isinstance(revision, str) or _COMMIT_SHA.fullmatch(revision) is None:
-            raise ValueError("TRL Uno uno_adapter_revision must be a full 40-character commit SHA")
-        try:
-            from huggingface_hub import snapshot_download
-        except ImportError as error:
-            raise RuntimeError("install posttrain-train with the trl extra for Uno rollouts") from error
-        resolved_path = Path(snapshot_download(repo_id=adapter, revision=revision))
-    config_path = resolved_path / "adapter_config.json"
-    if not config_path.is_file():
-        raise ValueError(f"TRL Uno adapter is missing {config_path}")
-    try:
-        adapter_config = json.loads(config_path.read_text())
-    except (OSError, json.JSONDecodeError) as error:
-        raise ValueError(f"TRL Uno adapter config is unreadable: {config_path}") from error
-    rank = adapter_config.get("r")
-    if isinstance(rank, bool) or not isinstance(rank, int) or rank < 1:
-        raise ValueError("TRL Uno adapter_config.json requires a positive integer rank")
-    supported_ranks = (1, 8, 16, 32, 64, 128, 256, 320, 512)
-    try:
-        max_lora_rank = next(value for value in supported_ranks if value >= rank)
-    except StopIteration as error:
-        raise ValueError(f"vLLM does not support Uno adapter rank {rank}") from error
-    resolved = dict(speculative)
-    resolved["uno_adapter"] = str(resolved_path)
-    return resolved, max_lora_rank
+        raise ValueError(f"TRL {name} speculative revision must be a full 40-character commit SHA")
 
 
 def _resolve_speculative_assistant(
@@ -285,12 +239,20 @@ def load_tokenizer(model: ModelVariant, imports: dict[str, Any]) -> Any:
     return tokenizer
 
 
-def trainable_model_factory(model: ModelVariant, imports: dict[str, Any]) -> Any:
-    """Select the Transformers factory required by a supported model family."""
+def load_processor(model: ModelVariant, imports: dict[str, Any]) -> Any:
+    """Load the model's image processor at the variant's pinned revision."""
 
-    if model.family == "gemma4":
-        return imports["AutoModelForMultimodalLM"]
-    return imports["AutoModelForCausalLM"]
+    try:
+        return imports["AutoProcessor"].from_pretrained(
+            model.base.repo_id,
+            revision=model.base.revision,
+            trust_remote_code=model.provenance.get("trust_remote_code") is True,
+        )
+    except ImportError as error:
+        raise RuntimeError(
+            f"training on images needs the image processor of {model.base.repo_id}, and this environment lacks a "
+            "package it imports (Qwen3.5 and Gemma 4 need torchvision); use a job image that carries it"
+        ) from error
 
 
 def load_trainable_model(
@@ -300,7 +262,12 @@ def load_trainable_model(
     imports: dict[str, Any],
     *,
     model_dtype: str = "bfloat16",
+    multimodal: bool = False,
 ) -> Any:
+    """Load the trainable base and wrap it in the update plan's adapter.
+
+    ``multimodal`` loads the class that carries the vision tower and keeps the adapter on the language model.
+    """
     torch = imports["torch"]
     if isinstance(update, QuantizationAwareUpdate):
         raise ValueError("the TRL adapter does not yet implement quantization-aware updates")
@@ -323,7 +290,9 @@ def load_trainable_model(
         if isinstance(update, QLoRAUpdate)
         else None
     )
-    base = load_pretrained_base(model, imports, dtype=dtype, quantization_config=quantization_config)
+    base = load_pretrained_base(
+        model, imports, dtype=dtype, quantization_config=quantization_config, multimodal=multimodal
+    )
     base.config.use_cache = False
     if isinstance(update, QLoRAUpdate):
         base = imports["prepare_model_for_kbit_training"](
@@ -335,6 +304,11 @@ def load_trainable_model(
         if update.kind == "full":
             return base
         assert isinstance(update, (LoRAUpdate, QLoRAUpdate))
+        lora_options: dict[str, Any] = {}
+        if multimodal:
+            from .multimodal import language_model_exclusion
+
+            lora_options["exclude_modules"] = language_model_exclusion(base)
         config = imports["LoraConfig"](
             r=update.rank,
             lora_alpha=update.alpha,
@@ -342,6 +316,7 @@ def load_trainable_model(
             target_modules=_peft_target_modules(update.target_modules),
             bias="none",
             task_type="CAUSAL_LM",
+            **lora_options,
         )
         return imports["get_peft_model"](base, config)
     if model.form not in {"adapter", "peft-adapter"}:
@@ -357,6 +332,7 @@ def load_pretrained_base(
     *,
     dtype: Any,
     quantization_config: Any = None,
+    multimodal: bool = False,
 ) -> Any:
     """Load a variant's pinned base model on the first GPU."""
     load_options: dict[str, Any] = {
@@ -368,16 +344,109 @@ def load_pretrained_base(
     }
     if quantization_config is not None:
         load_options["quantization_config"] = quantization_config
-    return trainable_model_factory(model, imports).from_pretrained(model.base.repo_id, **load_options)
+    # Transformers picks each family's causal-LM class (Gemma 4: its multimodal class; Qwen3.5: text-only). Image
+    # training needs the vision tower whatever the family, so it loads the multimodal class.
+    factory = imports["AutoModelForMultimodalLM"] if multimodal else imports["AutoModelForCausalLM"]
+    return factory.from_pretrained(model.base.repo_id, **load_options)
+
+
+# Vision-language checkpoints (for example Qwen3.5 loaded as ...ForConditionalGeneration) name their
+# text layers "model.language_model.layers.*"; the text-only causal-LM class names them "model.layers.*".
+_LANGUAGE_MODEL_SEGMENT = ".language_model."
 
 
 def load_peft_adapter(base: Any, model: ModelVariant, imports: dict[str, Any], *, trainable: bool) -> Any:
-    """Apply a variant's materialized PEFT adapter to its loaded base."""
+    """Apply a variant's materialized PEFT adapter to its loaded base, refusing a partial load.
+
+    PEFT only warns when adapter weights match no module and leaves those LoRA weights freshly
+    initialised, which silently trains or scores a different model. Adapter keys that differ from
+    the loaded base only by the vision-language ``language_model`` segment are translated; any
+    adapter weight that still does not land raises.
+    """
     if not isinstance(model.artifact, LocalArtifactRef):
         raise ValueError("the host must materialize a remote adapter artifact before training")
     if not model.artifact.path.is_dir():
         raise FileNotFoundError(model.artifact.path)
-    return imports["PeftModel"].from_pretrained(base, model.artifact.path, is_trainable=trainable)
+    path = model.artifact.path
+    checkable = hasattr(base, "named_modules") and any(
+        (path / name).is_file() for name in ("adapter_model.safetensors", "adapter_model.bin")
+    )
+    source = _adapter_matching_base(base, path) if checkable else path
+    loaded = imports["PeftModel"].from_pretrained(base, source, is_trainable=trainable)
+    if checkable and hasattr(loaded, "state_dict"):
+        _require_complete_adapter(loaded, source)
+    return loaded
+
+
+def _adapter_weights_file(path: Path) -> Path:
+    for name in ("adapter_model.safetensors", "adapter_model.bin"):
+        if (path / name).is_file():
+            return path / name
+    raise FileNotFoundError(f"no adapter weights in {path}")
+
+
+def _read_adapter(path: Path) -> dict[str, Any]:
+    weights = _adapter_weights_file(path)
+    if weights.suffix == ".safetensors":
+        from safetensors.torch import load_file
+
+        return load_file(str(weights))
+    import torch
+
+    return torch.load(str(weights), map_location="cpu", weights_only=True)
+
+
+def _adapter_matching_base(base: Any, path: Path) -> Path:
+    """The adapter directory to load: the original, or a copy with keys translated to the base's naming."""
+
+    names = {name for name, _ in base.named_modules()}
+    has_segment = any(_LANGUAGE_MODEL_SEGMENT.strip(".") in name.split(".") for name in names)
+    tensors = _read_adapter(path)
+    keys = list(tensors)
+    adapter_has_segment = any(_LANGUAGE_MODEL_SEGMENT in key for key in keys)
+    if adapter_has_segment == has_segment or not keys:
+        return path
+    if adapter_has_segment:
+        renamed = {key.replace(_LANGUAGE_MODEL_SEGMENT, ".", 1): value for key, value in tensors.items()}
+    else:
+        renamed = {
+            key.replace(".model.layers.", ".model.language_model.layers.", 1): value for key, value in tensors.items()
+        }
+    import shutil
+    import tempfile
+
+    from safetensors.torch import save_file
+
+    target = Path(tempfile.mkdtemp(prefix="posttrain-adapter-"))
+    for item in path.iterdir():
+        if item.is_file() and not item.name.startswith("adapter_model."):
+            shutil.copy2(item, target / item.name)
+    save_file({key: value.contiguous() for key, value in renamed.items()}, str(target / "adapter_model.safetensors"))
+    return target
+
+
+def _require_complete_adapter(model: Any, path: Path) -> None:
+    """Every weight in the adapter file must equal a loaded LoRA parameter of the model."""
+
+    import torch
+
+    expected = _read_adapter(path)
+    state = {name.replace(".default.", "."): value for name, value in model.state_dict().items()}
+    missing = [key for key in expected if key not in state]
+    if missing:
+        raise ValueError(
+            f"{len(missing)} of {len(expected)} adapter weights match no module of the loaded base "
+            f"(first: {missing[0]}); the adapter was trained on a differently named model"
+        )
+    differing = [
+        key
+        for key, value in expected.items()
+        if not torch.allclose(
+            state[key].detach().to("cpu", torch.float32), value.to("cpu", torch.float32), rtol=1e-2, atol=1e-4
+        )
+    ]
+    if differing:
+        raise ValueError(f"{len(differing)} adapter weights did not load (first: {differing[0]})")
 
 
 def emit_parameter_counts(context: RunContext, model: Any, update: ParameterUpdatePlan) -> None:
@@ -968,12 +1037,12 @@ __all__ = [
     "emit_runtime_versions",
     "finish_training",
     "framework_imports",
+    "load_processor",
     "load_tokenizer",
     "load_trainable_model",
     "preserve_recovery_checkpoint_after_error",
     "publish_checkpoint_views",
     "publish_interrupted_recovery_checkpoint",
-    "trainable_model_factory",
     "trainer_lifecycle",
     "trainer_arguments",
     "vllm_rollout_options",

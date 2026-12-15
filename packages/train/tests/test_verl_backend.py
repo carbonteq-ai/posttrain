@@ -2580,7 +2580,9 @@ def test_verl_lfm25_lora_translation_targets_every_linear_projection(
     assert 'actor_rollout_ref.model.target_modules="all-linear"' in overrides
     assert "actor_rollout_ref.model.lora_rank=4" in overrides
     assert "actor_rollout_ref.model.use_remove_padding=False" in overrides
-    assert not any("use_fused_kernels" in item for item in overrides)
+    # veRL 0.10 defaults fused kernels on; Posttrain pins the unfused path.
+    assert "actor_rollout_ref.model.use_fused_kernels=False" in overrides
+    assert not any("use_fused_kernels=True" in item for item in overrides)
 
 
 def test_qwen35_distillation_translation_uses_native_exact_token_k1_loss(

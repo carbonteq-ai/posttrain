@@ -8,16 +8,16 @@
 # the full build log (build.log), and SHA256SUMS. Nothing is built in the host
 # Python environment: the compiler, headers, PyTorch, setuptools and ninja all
 # come from BUILDER_IMAGE, which must be the kind image the wheel will be
-# installed into (same torch 2.13.0+cu130, CUDA 13.0.88 pip toolkit, CPython
+# installed into (same torch 2.14.0+cu130, CUDA 13.0.88 pip toolkit, CPython
 # 3.13, glibc and C++ ABI).
 set -euo pipefail
 
 WORK_DIR="${1:?usage: build.sh WORK_DIR}"
-BUILDER_IMAGE="${BUILDER_IMAGE:-registry.lan/carbonteq/posttrain-kind-online-rl-trl-py312@sha256:3a578d8b0f06453ea0975d05e03b20fed74537cae103d4eb5254d3806d3b1e47}"
+BUILDER_IMAGE="${BUILDER_IMAGE:-registry.lan/carbonteq/posttrain-kind-online-rl-trl-py312@sha256:09f3d284b85663cd213a763c99bfbbdacf7cfba1d056f1fa5dd96e74d1a29ab8}"
 SOURCE_REPOSITORY="https://github.com/Dao-AILab/causal-conv1d.git"
 SOURCE_TAG="v1.7.0"
 SOURCE_REVISION="cd81f0413cad2fc1e6f17e785ac39f59aae690cd"
-LOCAL_VERSION="cu130torch2.13"
+LOCAL_VERSION="cu130torch2.14"
 BUILD_CPUS="${BUILD_CPUS:-12}"
 
 mkdir -p "${WORK_DIR}"
