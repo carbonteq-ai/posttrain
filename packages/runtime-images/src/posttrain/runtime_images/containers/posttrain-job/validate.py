@@ -377,6 +377,20 @@ def _validate_manifest(root: Path) -> None:
             _file_digest(data_path) == dataset.get("digest"),
             "dataset digest differs from its lock",
         )
+        assets_path = dataset.get("assets_path")
+        if assets_path is not None:
+            _require(
+                PurePosixPath(assets_path) == PurePosixPath(dataset["package_path"]).parent / "assets",
+                f"dataset assets must stay beside their data: {assets_path}",
+            )
+            images = sorted((root / assets_path).iterdir()) if (root / assets_path).is_dir() else []
+            listing = "".join(f"{image.name} {image.stat().st_size}\n" for image in images)
+            _require(
+                hashlib.sha256(listing.encode()).hexdigest() == dataset.get("assets_digest")
+                and all(_file_digest(image) == image.name for image in images),
+                "dataset assets differ from their lock",
+            )
+            expected_dataset_files.update(f"{assets_path}/{image.name}" for image in images)
     observed_dataset_files = {
         path.relative_to(root).as_posix()
         for path in (root / "datasets").rglob("*")

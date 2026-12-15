@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
+import subprocess
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -36,7 +39,7 @@ from posttrain.execution_pack import (
     SourcePackage,
     digest_source_package,
 )
-from posttrain.execution_pack.service import _backend_runtime_lock
+from posttrain.execution_pack.service import PackedJobContext, _backend_runtime_lock, _validate_dataset_packages
 
 COMMIT = "1" * 40
 BASE = RuntimeImageRef(f"registry.lan/posttrain/base@sha256:{'b' * 64}")
@@ -556,6 +559,112 @@ def test_packs_materialized_dataset_into_the_same_final_manifest(
     assert lock.num_records == 1
     assert (result.root / lock.package_path).is_file()
     assert (result.root / lock.manifest_path).is_file()
+
+
+IMAGES = tuple(
+    b"\x89PNG\r\n\x1a\n" + name for name in (b"first page", b"second page")
+)  # only their bytes matter: packing never decodes an image
+
+
+def _pack_image_dataset(tmp_path: Path) -> PackedJobContext:
+    rows = [
+        {
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": f"data:image/png;base64,{base64.b64encode(image).decode()}"},
+                        },
+                        {"type": "text", "text": "Read the page."},
+                    ],
+                },
+                {"role": "assistant", "content": "Done."},
+            ]
+        }
+        for image in IMAGES
+    ]
+    (tmp_path / "pages.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    inputs = _inputs(tmp_path / "inputs")
+    dataset = DatasetLoadPlan(
+        id="datasets/pages@1",
+        revision="1",
+        kind="supervised",
+        source={"kind": "jsonl", "path": "pages.jsonl"},
+        format="messages",
+    )
+    return JobPackService(
+        output_root=(tmp_path / "packages").resolve(),
+        dataset_packager=ImmutableDatasetPackager(
+            state_dir=(tmp_path / "dataset-state").resolve(), project_root=tmp_path.resolve()
+        ),
+    ).pack(_plan(inputs, dataset=dataset), inputs)
+
+
+def _run_job_image_checks(result: PackedJobContext, check: str) -> subprocess.CompletedProcess[str]:
+    """Run what the actual-job image build runs on a staged context: the Dockerfile's script, or ``validate.py``."""
+
+    from posttrain.runtime_images import JOB_DEFINITION, definition_root
+
+    with definition_root() as root:
+        definition = root / JOB_DEFINITION
+        if check == "validate":
+            command = [sys.executable, str(definition / "validate.py"), "--context", str(result.root)]
+            return subprocess.run(command, capture_output=True, text=True, check=False)
+        scripts = (definition / "Dockerfile").read_text(encoding="utf-8").split("<<'PY'\n")
+        script = next(part.split("\nPY\n")[0] for part in scripts if "staged dataset file set differs" in part)
+    manifest = result.manifest
+    arguments = [
+        manifest.kind_image.value,
+        manifest.package_key,
+        manifest.job_kind,
+        manifest.framework_source_digest,
+        manifest.project_config_digest,
+        manifest.project_source_digest,
+        manifest.resolved_inputs_digest,
+        manifest.runtime_dependencies_digest,
+        manifest.code_requirements_digest,
+        manifest.resolved_config_digest,
+        manifest.runtime_variant,
+    ]
+    return subprocess.run(
+        [sys.executable, "-", *arguments], input=script, cwd=result.root, capture_output=True, text=True, check=False
+    )
+
+
+def test_packs_an_image_dataset_the_job_image_accepts(tmp_path: Path) -> None:
+    result = _pack_image_dataset(tmp_path)
+
+    lock = result.manifest.datasets[0]
+    assert lock.assets_path is not None
+    packed = {path.read_bytes() for path in (result.root / lock.assets_path).iterdir()}
+    assert packed == set(IMAGES)
+    for check in ("dockerfile", "validate"):
+        completed = _run_job_image_checks(result, check)
+        assert completed.returncode == 0, f"{check}: {completed.stdout}{completed.stderr}"
+
+
+@pytest.mark.parametrize("change", ["tampered", "missing", "extra"])
+def test_changed_images_are_refused_by_every_check(tmp_path: Path, change: str) -> None:
+    result = _pack_image_dataset(tmp_path)
+    lock = result.manifest.datasets[0]
+    assert lock.assets_path is not None
+    images = result.root / lock.assets_path
+    target = sorted(images.iterdir())[0]
+    for path in (images, target):
+        path.chmod(0o755 if path.is_dir() else 0o644)
+    if change == "tampered":
+        target.write_bytes(target.read_bytes()[::-1])  # the same size, so only its digest can tell
+    elif change == "missing":
+        target.unlink()
+    else:
+        (images / ("0" * 64)).write_bytes(b"rogue")
+
+    with pytest.raises(ContractError, match="packaged dataset asset"):
+        _validate_dataset_packages(result.root, result.manifest.datasets)
+    for check in ("dockerfile", "validate"):
+        assert _run_job_image_checks(result, check).returncode != 0, check
 
 
 def test_materialized_dependency_or_project_config_changes_final_package_key(
