@@ -1208,6 +1208,16 @@ METRIC_CATALOG: tuple[MetricEntry, ...] = (
         job_kinds=("train.distill",),
     ),
     _entry(
+        "train/distill/rollouts_truncated",
+        "distill_rollouts_truncated",
+        "Rollouts cut to length",
+        "Number of rollouts shortened to the trainer's completion or sequence limit before scoring.",
+        interpretation="A steady non-zero value means episodes outgrow the length limits and lose their later turns.",
+        entity="update",
+        aggregation="sum",
+        job_kinds=("train.distill",),
+    ),
+    _entry(
         "train/distill/teacher_latency_ms",
         "teacher_latency_ms",
         "Teacher latency",

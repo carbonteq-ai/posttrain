@@ -20,6 +20,7 @@ from posttrain.common import HubModelRef, JsonValue, LocalArtifactRef, RunContex
 from ...distillation import DistillationBatch, DistillationBatchLedger
 from ...online_rl import EnvironmentRollout, RolloutBatch, policy_sampling_from_binding
 from ...requests import OnPolicyDistillationRequest
+from ...reward_evidence import AssignedCreditEvidence
 from .common import (
     BackendTrainingResult,
     callback_type,
@@ -447,7 +448,7 @@ def _rollout_function(
             )
         if len(rollouts) != len(inputs):
             raise ValueError("environment rollout count does not match the distillation trainer batch")
-        rollouts = tuple(
+        bounded = tuple(
             _bounded_opd_rollout(
                 rollout,
                 completion_limit=request.settings.max_completion_length,
@@ -455,6 +456,9 @@ def _rollout_function(
             )
             for rollout in rollouts
         )
+        cut = sum(after is not before for before, after in zip(rollouts, bounded, strict=True))
+        context.metric("train/distill/rollouts_truncated", cut, step=step)
+        rollouts = bounded
         trace_ids = tuple(rollout.trace.external_id for rollout in rollouts)
         digest = hashlib.sha256()
         digest.update(ledger.policy_revision.encode())
@@ -568,6 +572,7 @@ def _bounded_opd_rollout(
         ),
         turns=tuple(turn for turn in rollout.turns if turn.completion_end <= retained_length),
         reward_evidence=None,
+        assigned_credit=AssignedCreditEvidence(),
     )
 
 

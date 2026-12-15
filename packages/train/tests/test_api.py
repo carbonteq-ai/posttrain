@@ -2434,6 +2434,44 @@ def test_bounded_opd_rollout_recounts_the_selected_tokens_it_keeps() -> None:
     assert bounded.trace.attributes["selected_token_count"] == 5
 
 
+def test_bounded_opd_rollout_drops_credit_that_points_past_the_cut() -> None:
+    from posttrain.train.reward_evidence import AssignedCredit, AssignedCreditEvidence, CreditAttempt
+
+    credit = AssignedCredit(
+        assignment_id="assignment",
+        contribution_id="contribution",
+        rule_digest="rule",
+        attempt_id="attempt",
+        channel="quality",
+        semantics="outcome",
+        branch_digest="branch",
+        status="valid",
+        alignment="exact",
+        allocation="broadcast",
+        value=1.0,
+        weight=1.0,
+        signal_digest="signal",
+        units="reward",
+        transformation="identity",
+        parent_assessment_ids=("assessment",),
+        attribution=None,
+        recipient_kind="turn",
+        recipient_id="turn-2",
+        source_snapshot_id="snapshot",
+        recipient_trace_id=None,
+        intervals=((6, 9),),
+    )
+    attempt = CreditAttempt("assignment", "rule", "invocation", "attempt", "complete", 1, 0)
+    evidence = AssignedCreditEvidence((attempt,), (credit,), "branch")
+    rollout = replace(_opd_rollout(mask=(True,) * 10), assigned_credit=evidence)
+
+    assert _bounded_opd_rollout(rollout, completion_limit=10, sequence_limit=100).assigned_credit is evidence
+    bounded = _bounded_opd_rollout(rollout, completion_limit=5, sequence_limit=100)
+
+    assert len(bounded.completion_ids) == 5
+    assert bounded.assigned_credit == AssignedCreditEvidence()
+
+
 def test_bounded_opd_rollout_respects_the_total_sequence_limit() -> None:
     rollout = _opd_rollout(prompt_length=4, mask=(True,) * 10)
 
@@ -2479,8 +2517,9 @@ def test_distillation_hands_trl_only_the_bounded_rollout(monkeypatch: pytest.Mon
                 for n, example_id in enumerate(batch.example_ids)
             )
 
+    observer = Observer()
     run_rollouts = _distillation_rollout_function(
-        _context(tmp_path, Observer()),
+        _context(tmp_path, observer),
         replace(request, bridge=LongRolloutBridge()),
         tokenizer=None,
         ledger=DistillationBatchLedger("revision"),
@@ -2495,6 +2534,9 @@ def test_distillation_hands_trl_only_the_bounded_rollout(monkeypatch: pytest.Mon
     assert len(result["completion_ids"][0]) == 300  # the 384-token cut falls in the tool output, so it backs up
     assert len(result["completion_loss_mask"][0]) == len(result["logprobs"][0]) == 300
     assert all(result["completion_loss_mask"][0])
+    assert [m.values for m in observer.metrics_seen if "train/distill/rollouts_truncated" in m.values] == [
+        {"train/distill/rollouts_truncated": 1}
+    ]
 
 
 def _adapter_teacher_request(
