@@ -17,6 +17,7 @@ from types import MappingProxyType
 from typing import cast
 
 from posttrain.common import ContractError, JsonValue
+from posttrain.data import ASSET_DIRECTORY, locked_asset_files
 from posttrain.execution import (
     BackendRuntimeIdentity,
     BackendRuntimeLock,
@@ -1100,6 +1101,12 @@ def _validate_dataset_packages(
         if not isinstance(payload, dict):
             raise ContractError("dataset package manifest must be an object")
         _validate_dataset_manifest_lock(payload, value)
+        if value.assets_path is not None and value.assets_digest is not None:
+            assets_path = PurePosixPath(value.assets_path)
+            if assets_path != package_path.parent / ASSET_DIRECTORY:
+                raise ContractError("dataset package assets must stay beside their data")
+            files = locked_asset_files(root.joinpath(*assets_path.parts), value.assets_digest)
+            expected_files.update(assets_path / path.name for path in files)
 
     observed_files = {path.relative_to(root) for path in (root / "datasets").rglob("*") if path.is_file()}
     if observed_files != {Path(*relative.parts) for relative in expected_files}:

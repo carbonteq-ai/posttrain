@@ -351,6 +351,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from posttrain.data import locked_asset_files
 from posttrain.execution import JobPackageManifest
 
 (
@@ -579,6 +580,11 @@ for dataset in manifest.datasets:
     ):
         raise SystemExit(
             f"staged dataset differs from its lock: {dataset.seat_name}"
+        )
+    if dataset.assets_path is not None:
+        expected_dataset_files.update(
+            path.as_posix()
+            for path in locked_asset_files(Path(dataset.assets_path), dataset.assets_digest)
         )
 observed_dataset_files = {
     path.as_posix()

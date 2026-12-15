@@ -182,6 +182,20 @@ def verify_assets(directory: Path, records: tuple[AssetRecord, ...], *, hash_byt
             raise ContractError(f"dataset asset digest mismatch: {record.sha256}")
 
 
+def locked_asset_files(directory: Path, list_digest: str) -> tuple[Path, ...]:
+    """The files of a packaged asset directory, once it holds exactly the images ``list_digest`` locks."""
+
+    paths = tuple(sorted(directory.iterdir())) if directory.is_dir() and not directory.is_symlink() else ()
+    if any(path.is_symlink() or not path.is_file() for path in paths):
+        raise ContractError("packaged dataset assets must be regular files")
+    if asset_list_digest([AssetRecord(path.name, path.stat().st_size) for path in paths]) != list_digest:
+        raise ContractError("packaged dataset assets differ from their lock")
+    for path in paths:
+        if file_sha256(path) != path.name:
+            raise ContractError(f"packaged dataset asset differs from its digest: {path.name}")
+    return paths
+
+
 def file_sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -229,6 +243,7 @@ __all__ = [
     "dataset_asset_root",
     "file_sha256",
     "image_part_url",
+    "locked_asset_files",
     "manifest_assets",
     "read_manifest_assets",
     "resolve_asset_url",

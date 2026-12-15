@@ -29,6 +29,7 @@ from .assets import (
     asset_list_digest,
     dataset_asset_root,
     file_sha256,
+    locked_asset_files,
     read_manifest_assets,
     resolve_asset_url,
 )
@@ -132,6 +133,7 @@ __all__ = [
     "decode_dataset_selection",
     "file_sha256",
     "load_materialized_dataset",
+    "locked_asset_files",
     "materialize_dataset",
     "message_image_parts",
     "project_dataset_input_paths",
