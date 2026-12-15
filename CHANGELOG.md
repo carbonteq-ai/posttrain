@@ -45,6 +45,12 @@ Series overviews: [v0.4 release notes](docs/releases/v0.4.md) and
   examples with images, instead of silently training on the text.
 - The supervised job-kind image gains torchvision, which the Qwen3.5 and Gemma 4 processors need.
 
+### Fixed
+
+- TRL `train.distill`: the IW-OPD advantage compares the teacher with the trainer's own student log-probs. It used the
+  ones vLLM records, which are normalized over the tokens top-p and top-k leave, so with either filter on every
+  advantage was biased downwards. Losses and `iw_opd/*` metrics are not comparable with earlier filtered runs.
+
 ## 0.5.1 - 2026-12-11
 
 Agentic RL correctness. Two Posttrain GRPO runs from a trained adapter had silently
