@@ -50,6 +50,8 @@ Series overviews: [v0.4 release notes](docs/releases/v0.4.md) and
 - TRL `train.distill`: the IW-OPD advantage compares the teacher with the trainer's own student log-probs. It used the
   ones vLLM records, which are normalized over the tokens top-p and top-k leave, so with either filter on every
   advantage was biased downwards. Losses and `iw_opd/*` metrics are not comparable with earlier filtered runs.
+- TRL `train.distill` rollouts: the policy gateway passed `num_generations`, which GRPO's trainer takes since TRL 1.20
+  but `IWOPDTrainer` does not, so every on-policy distillation job on 0.5.0 and 0.5.1 failed on its first rollout.
 
 ## 0.5.1 - 2026-12-11
 
