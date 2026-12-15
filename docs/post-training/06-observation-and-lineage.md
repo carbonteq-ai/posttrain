@@ -417,6 +417,7 @@ Includes the common `train/*` step series plus:
 | `train/distill/loss` | Teacher/student divergence optimized at the step |
 | `train/distill/reverse_kl` | Sampled-token reverse-KL component |
 | `train/distill/scored_tokens` | Student-generated tokens scored by the teacher |
+| `train/distill/rollouts_truncated` | Rollouts cut to the trainer's completion or sequence limit |
 | `train/distill/teacher_latency_ms` | Teacher scoring latency for the batch |
 | `train/distill/teacher_failures` | Irreducible scoring failure count |
 | `train/distill/policy_revision` | Config/event field identifying the fresh student weights, not a scalar series |

@@ -47,6 +47,9 @@ Series overviews: [v0.4 release notes](docs/releases/v0.4.md) and
 
 ### Fixed
 
+- TRL `train.distill` cuts an episode that outgrows the completion or sequence limit, ending it on a token the student
+  sampled. Tool output counts towards the length, so long multi-turn episodes made TRL raise and end the run.
+  `train/distill/rollouts_truncated` counts the cut episodes.
 - `job pack` accepts datasets with images. The pack service, the actual-job image build and `validate.py` each refused a
   packed dataset's `assets/` files as undeclared; all three now check them against the lock.
 - TRL `train.distill`: the IW-OPD advantage compares the teacher with the trainer's own student log-probs. It used the
