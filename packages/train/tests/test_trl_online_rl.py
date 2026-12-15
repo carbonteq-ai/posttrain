@@ -509,6 +509,41 @@ def test_trl_policy_generator_checks_complete_sampling_policy(monkeypatch) -> No
         )
 
 
+def test_an_overlong_turn_is_refused_without_failing_the_turns_beside_it(monkeypatch) -> None:
+    class LengthRenderer(FakeRenderer):
+        def render(self, messages, *, tools, add_generation_prompt):  # pyright: ignore[reportIncompatibleMethodOverride]
+            length = int(messages[0]["content"])
+            return SimpleNamespace(
+                token_ids=[1] * length, is_content=[True] * length, message_token_spans=lambda: [(0, length)]
+            )
+
+        def parse_response(self, token_ids, *, tools, prompt_ids=None):
+            return SimpleNamespace(content="answer", reasoning_content=None, tool_calls=[])
+
+    monkeypatch.setattr("posttrain.train.backends.trl.online_rl.create_renderer", lambda *args: LengthRenderer())
+    trainer = BatchFakeTrainer()
+    trainer.args = SimpleNamespace(generation_kwargs=None, vllm_max_model_length=8)
+    profile = replace(QWEN35_GRPO_SMOKE, max_completion_length=2)
+    generator = TrlPolicyGenerator(trainer, object(), QWEN_35_2B, profile, _training())
+
+    async def run() -> list[Any]:
+        requests = [
+            PolicyTurnRequest(
+                messages=({"role": "user", "content": str(length)},),
+                sampling=PolicySampling(max_tokens=2, temperature=0.7, top_p=0.9),
+            )
+            for length in (3, 9, 7)
+        ]
+        return await asyncio.gather(*(generator.generate(request) for request in requests), return_exceptions=True)
+
+    short, overlong, fitting = asyncio.run(run())
+
+    assert short.completion_ids == fitting.completion_ids == (3, 4)
+    assert trainer.prompt_batches == [[[1] * 3, [1] * 7]]
+    # Posttrain reads this wording as the episode running out of context, not as an error.
+    assert str(overlong) == "Prompt length (9) exceeds maximum context length (8)."
+
+
 def test_trl_policy_generator_batches_concurrent_environment_turns(monkeypatch) -> None:
     monkeypatch.setattr("posttrain.train.backends.trl.online_rl.create_renderer", lambda *args: FakeRenderer())
     profile = replace(QWEN35_GRPO_SMOKE, max_completion_length=2)

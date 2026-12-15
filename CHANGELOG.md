@@ -47,6 +47,9 @@ Series overviews: [v0.4 release notes](docs/releases/v0.4.md) and
 
 ### Fixed
 
+- TRL rollouts in batch request mode (`train.distill`, `train.self_distill` and synchronous RL) refuse a turn whose prompt
+  exceeds the engine's context before it joins the shared vLLM call. vLLM rejected the whole call, so one long episode
+  failed every episode beside it; now that episode ends as `context_rejected` and keeps its earlier turns.
 - `job pack` accepts datasets with images. The pack service, the actual-job image build and `validate.py` each refused a
   packed dataset's `assets/` files as undeclared; all three now check them against the lock.
 - TRL `train.distill`: the IW-OPD advantage compares the teacher with the trainer's own student log-probs. It used the

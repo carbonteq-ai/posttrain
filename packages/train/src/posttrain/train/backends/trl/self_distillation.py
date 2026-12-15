@@ -70,7 +70,14 @@ class VllmRolloutHost:
         )
         self.temperature, self.top_p, self.top_k = sampling.temperature, sampling.top_p, sampling.top_k
         self.min_p, self.repetition_penalty = sampling.min_p, sampling.repetition_penalty
-        self.args = type("GenerationArgs", (), {"generation_kwargs": {"presence_penalty": sampling.presence_penalty}})
+        self.args = type(
+            "GenerationArgs",
+            (),
+            {
+                "generation_kwargs": {"presence_penalty": sampling.presence_penalty},
+                "vllm_max_model_length": inference.engine.get("max_model_len"),
+            },
+        )
         self.sampling = {
             "temperature": sampling.temperature,
             "top_p": sampling.top_p,

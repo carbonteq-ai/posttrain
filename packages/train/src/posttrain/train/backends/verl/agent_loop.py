@@ -14,7 +14,11 @@ from typing import Any, Literal, cast
 from uuid import uuid4
 
 from ...integrations.verifiers import load_verifiers_bridge_snapshot
-from ...integrations.verifiers_generation import encode_parser_evidence, prepare_parser_evidence
+from ...integrations.verifiers_generation import (
+    encode_parser_evidence,
+    prepare_parser_evidence,
+    raise_context_rejected,
+)
 from ...online_rl import (
     BehaviorPolicySpan,
     EnvironmentRollout,
@@ -128,28 +132,6 @@ def _effective_sampling(base: PolicySampling, overrides: Mapping[str, Any]) -> d
     }
 
 
-def _raise_context_rejected(prompt_tokens: int, max_model_len: int) -> None:
-    """Refuse a turn whose prompt fills the context exactly as the TRL path does.
-
-    The TRL path's renderer client refuses a prompt longer than the context with
-    ``OverlongPromptError`` ("Prompt length (N) exceeds maximum context length (M)."),
-    which Verifiers raises as a provider HTTP 400 and Posttrain reads as the
-    ``context_rejected`` ending (``is_context_overflow_error`` matches "maximum context
-    length"). A prompt exactly as long as the context passes that check and is
-    refused by TRL's policy endpoint with a message that is not an overflow.
-    """
-
-    if prompt_tokens > max_model_len:
-        message = f"Prompt length ({prompt_tokens}) exceeds maximum context length ({max_model_len})."
-    else:
-        message = f"token generation request has no remaining policy context: {prompt_tokens} prompt >= {max_model_len}"
-    try:
-        from verifiers.v1.errors import ProviderError  # pyright: ignore[reportMissingImports]
-    except ImportError as error:  # pragma: no cover - isolated runtime dependency
-        raise ValueError(message) from error
-    raise ProviderError(message, status_code=400)
-
-
 class VerlPolicyGenerator:
     """Expose veRL's already-loaded rollout server through the framework policy contract."""
 
@@ -228,7 +210,7 @@ class VerlPolicyGenerator:
             # turn gets the context that remains instead of the full per-turn max_tokens.
             remaining = self._max_model_len - len(rendered.token_ids)
             if remaining < 1:
-                _raise_context_rejected(len(rendered.token_ids), self._max_model_len)
+                raise_context_rejected(len(rendered.token_ids), self._max_model_len)
             sampling["max_tokens"] = min(int(sampling["max_tokens"]), remaining)
         output = await self._server_manager.generate(
             request_id=request.session_id or uuid4().hex,

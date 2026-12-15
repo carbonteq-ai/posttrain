@@ -22,6 +22,28 @@ def _renderer_distributions() -> tuple[tuple[str, str], ...]:
     )
 
 
+def raise_context_rejected(prompt_tokens: int, max_model_len: int) -> None:
+    """Refuse a turn whose prompt fills the context so its episode ends as truncated.
+
+    Matches TRL's asynchronous path. Its renderer client refuses a prompt longer than the
+    context with ``OverlongPromptError`` ("Prompt length (N) exceeds maximum context
+    length (M)."), which Verifiers raises as a provider HTTP 400 and Posttrain reads as the
+    ``context_rejected`` ending (``is_context_overflow_error`` matches "maximum context
+    length"). A prompt exactly as long as the context passes that check and is
+    refused by TRL's policy endpoint with a message that is not an overflow.
+    """
+
+    if prompt_tokens > max_model_len:
+        message = f"Prompt length ({prompt_tokens}) exceeds maximum context length ({max_model_len})."
+    else:
+        message = f"token generation request has no remaining policy context: {prompt_tokens} prompt >= {max_model_len}"
+    try:
+        from verifiers.v1.errors import ProviderError  # pyright: ignore[reportMissingImports]
+    except ImportError as error:  # pragma: no cover - isolated runtime dependency
+        raise ValueError(message) from error
+    raise ProviderError(message, status_code=400)
+
+
 def prepare_parser_evidence() -> None:
     """Resolve stable package provenance during setup, before concurrent turns."""
     _renderer_distributions()
