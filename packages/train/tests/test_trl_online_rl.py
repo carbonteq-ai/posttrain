@@ -661,7 +661,9 @@ def _generate_one_turn(trainer, monkeypatch):
 
 def test_policy_generator_samples_from_a_trainer_without_num_generations(monkeypatch) -> None:
     class DistillationTrainer(FakeTrainer):
-        def _generate_single_turn(self, prompt_ids, images=None, multimodal_fields=None):
+        def _generate_single_turn(  # pyright: ignore[reportIncompatibleMethodOverride]
+            self, prompt_ids, images=None, multimodal_fields=None
+        ):
             return super()._generate_single_turn(prompt_ids, images, multimodal_fields, 1)[:2]
 
     result = _generate_one_turn(DistillationTrainer(), monkeypatch)
