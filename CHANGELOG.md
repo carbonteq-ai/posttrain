@@ -47,6 +47,9 @@ Series overviews: [v0.4 release notes](docs/releases/v0.4.md) and
 
 ### Fixed
 
+- TRL rollouts in batch request mode (`train.distill`, `train.self_distill` and synchronous RL) refuse a turn whose prompt
+  exceeds the engine's context before it joins the shared vLLM call. vLLM rejected the whole call, so one long episode
+  failed every episode beside it; now that episode ends as `context_rejected` and keeps its earlier turns.
 - TRL `train.distill` cuts an episode that outgrows the completion or sequence limit, ending it on a token the student
   sampled. Tool output counts towards the length, so long multi-turn episodes made TRL raise and end the run.
   `train/distill/rollouts_truncated` counts the cut episodes.

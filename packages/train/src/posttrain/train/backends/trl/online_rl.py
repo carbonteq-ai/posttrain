@@ -11,7 +11,11 @@ from typing import Any, Literal, cast
 from posttrain.common import ModelVariant
 
 from ...bindings import TrainingBinding
-from ...integrations.verifiers_generation import encode_parser_evidence, prepare_parser_evidence
+from ...integrations.verifiers_generation import (
+    encode_parser_evidence,
+    prepare_parser_evidence,
+    raise_context_rejected,
+)
 from ...online_rl import PolicySampling, PolicyTurnRequest, PolicyTurnResult
 from ...policy_messages import ToolCallAdmission, parsed_policy_message
 from ...profiles import CAPOSettings, GDPOSettings, GRPOSettings, OnPolicyDistillationSettings, SAMPOSettings
@@ -95,6 +99,10 @@ class TrlPolicyGenerator:
         else:
             spans = bridged_message_spans(rendered, request.tail_start, len(request.previous_token_ids))
 
+        max_model_len = getattr(getattr(self._trainer, "args", None), "vllm_max_model_length", None)
+        if max_model_len is not None and len(rendered.token_ids) >= max_model_len:
+            # Concurrent episodes share one vLLM call, which fails as a whole on a prompt that does not fit.
+            raise_context_rejected(len(rendered.token_ids), max_model_len)
         completion_ids, logprobs = await self._generate_tokens(rendered.token_ids)
         token_ids = tuple(int(value) for value in completion_ids)
         if not token_ids:
