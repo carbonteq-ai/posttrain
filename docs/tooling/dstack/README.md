@@ -14,6 +14,80 @@ ai-infra Ansible deployment define the worker paths beneath
 `/var/lib/posttrain`; this repository's machine config only locates the dstack
 client and selects its project.
 
+## Nebius spot release candidate
+
+Use `targets/nebius-h200-141gb-spot` or
+`targets/nebius-rtx-pro-6000-96gb-spot`. Each asks for one GPU and at least
+160 GB of disk. The hourly GPU bid is capped at USD 2. Storage, other
+resources, startup and retries count separately toward an experiment budget.
+The RTX PRO 6000 has 96 GB. It is distinct from the RTX A6000.
+
+The published [CarbonTeq dstack component](https://github.com/carbonteq-ai/dstack/commit/2e0fec596b9cb28d654fada5765c5b4f7d81897d)
+is pinned at `2e0fec596b9cb28d654fada5765c5b4f7d81897d` for this candidate.
+It accepts both uppercase and lowercase USD in the provider's pricing
+policy response while preserving the bid and currency checks.
+It uses Nebius SDK 0.6.52 and gpuhunt 0.1.27. The SDK interpreter, server,
+runner and shim are selected in `../ai-infra`. The framework invokes the
+external interpreter and has no dstack SDK pin in its own `uv.lock`.
+The previous RunPod release lacks these controls. Keep the optional route
+disabled until the live gates below pass on the deployed component.
+
+Follow `../ai-infra/docs/operations/nebius-spot.md`. Supply explicit project
+IDs covering all requested regions so the scoped service account can use
+project reads without tenant-wide discovery. Set `spot_only: true` and
+`spot_max_price_per_gpu: 2.0` on the isolated backend. Require the digest
+readiness precondition and store its bearer token in protected credentials.
+Create a dedicated spot fleet with zero idle nodes. A default on-demand
+fleet produces no matching task plans.
+
+Upgrade all controllers sharing the machine settings first. Add
+`nebius_spot_project = "nebius-spot"` and
+`nebius_spot_credentials = "nebius-spot"` to the existing
+`[providers.dstack]` table. Leave `project` and `credentials` unchanged.
+Define `[credentials.nebius-spot]` with `file` pointing to the absolute
+path of the separate mode-0600 `ai-infra/.state/dstack/nebius-spot.env`.
+It must contain `DSTACK_PROJECT=nebius-spot`, `DSTACK_SERVER_URL` and
+`DSTACK_TOKEN` for a non-admin submitter. The SDK can use an optional
+`REQUESTS_CA_BUNDLE` on the submitting host. Configure worker runtime
+secret names independently in the isolated dstack project.
+When tracking with Trackio, provision a project secret named
+`TRACKIO_WRITE_TOKEN` in the isolated project. The SDK bridge always
+uses this secret reference for Nebius worker jobs. A local tracking
+credential remains available to the submitting controller. The ordinary
+dstack project's runtime mappings are unchanged.
+The project recorded at admission is retained for status, cancellation and
+cleanup. The CLI rejects a missing binding, a mixed backend or local execution.
+Use a cloud-accessible registry and tracking endpoint. The CarbonTeq job
+builder publishes the root by tag under `registry.carbonteq.com/carbonteq/`.
+The server checks the exact digest before creating capacity. No LAN worker
+mounts, private CA files, managed volumes or warm nodes are used.
+
+Run the isolated tests from the framework root with a prepared dstack
+development checkout and the deployment template.
+
+    export POSTTRAIN_DSTACK_TEST_PYTHON="$PWD/../ai-infra/.venv/bin/python"
+    export POSTTRAIN_TEST_DSTACK_SOURCE="$PWD/../dstack"
+    export POSTTRAIN_TEST_NEBIUS_FLEET="$PWD/../ai-infra/dstack/fleets/nebius-spot-workers.dstack.yml"
+    .venv/bin/python -m pytest packages/execution-dstack/tests/test_adapter.py -k nebius -q
+
+The in-process submission tests exercise real plan and apply routes with
+synthetic inventory and SQLite. For read-only offer qualification set
+`POSTTRAIN_NEBIUS_TEST_ENV` to the protected scoped credentials path and
+`POSTTRAIN_NEBIUS_TEST_IMAGE` to a published job reference with its SHA-256
+digest. Rerun with `-k nebius_live_plan`. Both native plans must return
+eligible offers. Live qualification still requires a budgeted canary on
+each GPU, evidence of the effective price and billing class, a successful
+worker start and checkpoint readback, and confirmed disposal of the VM,
+boot disk and pricing policy. Reconcile ambiguous creation failures by
+resource identity before retrying.
+
+Only pre-start capacity waits retry automatically. A spot interruption
+can remove all local files. Confirm the writer has exited, inspect the
+last remotely complete trainer checkpoint, and start a new run with
+`--resume-from-run` and `--checkpoint-step`. An inference adapter alone
+cannot restore optimizer, scheduler, RNG or curriculum state. Never launch
+a second GPU just to clean a container-local workspace.
+
 ## Selection
 
 The local AI infrastructure uses dstack `0.20.29` for SSH-fleet GPU placement
@@ -27,7 +101,7 @@ targets (`device_class` / `memory_gb`) unless you need a specific worker — see
 [getting-started.md](../../getting-started.md) § “Run on dstack”.
 
 The protected dstack binding sets `capacity_wait_seconds` to 86,400 for the
-24-hour capacity-admission window. Training jobs also retry provider-confirmed
+24-hour capacity-admission window. Training jobs on persistent storage also retry provider-confirmed
 interruptions for at most two hours from the first interruption and at most
 five recoveries. Neither clock resets after successful provisioning, and
 arbitrary runtime errors remain fail-fast. Use `posttrain run queue` to
@@ -44,7 +118,7 @@ dstack's capacity wait. Omit `placement.instances` when any matching worker is
 acceptable, and use an exact hostname only when qualification requires that
 specific machine.
 
-Production runs the matching CarbonTeq server, runner, and shim release from
+The last qualified pre-Nebius release used matching CarbonTeq server, runner, and shim from
 commit `fcf257da683879bd93d863c1d870ae8b549ff8fb`. It makes live RunPod
 discovery authoritative for single-node on-demand GPUs and invalidates cached
 offers after provider capacity rejection. The immutable server/component

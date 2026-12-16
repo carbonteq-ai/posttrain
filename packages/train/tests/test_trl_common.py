@@ -1,13 +1,13 @@
 """Focused tests for family-aware TRL model loading."""
 
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from posttrain.common import JsonValue, ProducedArtifact
+from posttrain.common import JsonValue, LocalArtifactRef, ProducedArtifact
 from posttrain.common.variants import GEMMA_4_12B_IT, K2_HORIZON_7B, QWEN_35_2B
 from posttrain.train import LoRAUpdate, TrainingLoop
 from posttrain.train.backends.trl.common import (
@@ -239,7 +239,7 @@ def test_gemma_mtp_materializes_the_pinned_assistant_before_trl(monkeypatch) -> 
         "num_speculative_tokens": 1,
         "model": "/var/lib/posttrain/cache/huggingface/models--gemma-assistant/snapshots/pinned",
     }
-    assert kwargs == {"disable_log_stats": False}
+    assert kwargs == {"revision": GEMMA_4_12B_IT.base.revision, "disable_log_stats": False}
     assert calls == [("google/gemma-4-12B-it-assistant", "364bd03c9952e5b7da73665ee30c9eccfc408345")]
 
 
@@ -264,6 +264,42 @@ def test_gemma_mtp_rejects_an_unpinned_or_incomplete_assistant() -> None:
         )
 
 
+@pytest.mark.parametrize("stale_main", [False, True])
+def test_colocated_rollout_resolves_pinned_base_offline(tmp_path: Path, stale_main: bool) -> None:
+    hub = pytest.importorskip("huggingface_hub")
+    policy = replace(
+        QWEN_35_2B,
+        form="peft-adapter",
+        artifact=LocalArtifactRef(tmp_path / "adapter", "1" * 64),
+        revision="adapter-v2",
+    )
+    base = policy.base
+    repo = tmp_path / f"models--{base.repo_id.replace('/', '--')}"
+    pinned = repo / "snapshots" / base.revision
+    pinned.mkdir(parents=True)
+    (pinned / "model.safetensors").touch()
+    main = repo / "refs" / "main"
+    if stale_main:
+        main.parent.mkdir()
+        main.write_text("0" * 40)
+        (repo / "snapshots" / main.read_text()).mkdir()
+
+    _, kwargs = vllm_rollout_options(policy, {"mode": "colocate", "request_mode": "async"})
+    snapshot = hub.snapshot_download(
+        repo_id=base.repo_id,
+        revision=(kwargs or {}).get("revision"),
+        allow_patterns="*.safetensors",
+        cache_dir=tmp_path,
+        local_files_only=True,
+    )
+    assert Path(snapshot) == pinned
+    assert (main.read_text() if main.exists() else None) == ("0" * 40 if stale_main else None)
+
+
+def test_server_rollout_leaves_model_loading_to_the_server() -> None:
+    assert vllm_rollout_options(QWEN_35_2B, {"mode": "server"}) == (None, None)
+
+
 def test_vllm_rollout_options_preserves_bounded_large_batch_wave_settings() -> None:
     speculative, kwargs = vllm_rollout_options(
         QWEN_35_2B,
@@ -275,7 +311,7 @@ def test_vllm_rollout_options_preserves_bounded_large_batch_wave_settings() -> N
     )
 
     assert speculative is None
-    assert kwargs == {"max_num_seqs": 32, "max_num_batched_tokens": 32768}
+    assert kwargs == {"revision": QWEN_35_2B.base.revision, "max_num_seqs": 32, "max_num_batched_tokens": 32768}
 
 
 def test_vllm_rollout_options_preserves_attention_cache_and_scheduler_settings() -> None:
@@ -292,6 +328,7 @@ def test_vllm_rollout_options_preserves_attention_cache_and_scheduler_settings()
 
     assert speculative is None
     assert kwargs == {
+        "revision": QWEN_35_2B.base.revision,
         "kv_cache_memory_bytes": 512 * 1024 * 1024,
         "enable_chunked_prefill": True,
         "enable_prefix_caching": True,
@@ -315,10 +352,11 @@ def test_vllm_rollout_options_forwards_attention_backend_priority() -> None:
 
     assert speculative is None
     assert kwargs == {
+        "revision": QWEN_35_2B.base.revision,
         "attention_config": {
             "flash_attn_version": 4,
             "backend": "B12X",
-        }
+        },
     }
 
 
@@ -349,6 +387,7 @@ def test_vllm_rollout_options_defers_attention_cache_compatibility_to_backend() 
 
     assert speculative is None
     assert kwargs == {
+        "revision": QWEN_35_2B.base.revision,
         "attention_config": {"flash_attn_version": 4},
         "kv_cache_dtype": "turboquant_k8v4",
         "dtype": "float16",
@@ -514,7 +553,11 @@ def test_dspark_rollout_passes_the_pinned_drafter_to_vllm() -> None:
     )
 
     assert speculative == DSPARK
-    assert kwargs == {"kv_cache_memory_bytes": 6979321856, "disable_log_stats": False}
+    assert kwargs == {
+        "revision": QWEN_35_2B.base.revision,
+        "kv_cache_memory_bytes": 6979321856,
+        "disable_log_stats": False,
+    }
 
 
 @pytest.mark.parametrize(
@@ -541,7 +584,7 @@ def test_dflash_rollout_passes_the_pinned_drafter_to_vllm() -> None:
     speculative, kwargs = vllm_rollout_options(QWEN_35_2B, {"speculative_config": DFLASH})
 
     assert speculative == DFLASH
-    assert kwargs == {"disable_log_stats": False}
+    assert kwargs == {"revision": QWEN_35_2B.base.revision, "disable_log_stats": False}
 
 
 @pytest.mark.parametrize(

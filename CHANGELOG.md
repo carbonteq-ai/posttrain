@@ -9,8 +9,14 @@ Series overviews: [v0.4 release notes](docs/releases/v0.4.md) and
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-16
+
 ### Added
 
+- Opt-in dstack targets for one Nebius H200 or RTX PRO 6000. A dedicated
+  project and protected credential source isolate disposable spot tasks.
+  The scheduler checks the effective GPU, price, storage and image digest.
+  See the [operator guide](docs/tooling/dstack/README.md) before enabling.
 - `train.sft` trains LoRA adapters on image-and-text conversations for models that declare image input (Qwen3.5,
   Gemma 4).
   Images are OpenAI `image_url` content parts. Materialization stores each image once as `assets/<sha256>` beside
@@ -47,6 +53,9 @@ Series overviews: [v0.4 release notes](docs/releases/v0.4.md) and
 
 ### Fixed
 
+- The colocated TRL engine uses the pinned base revision for offline
+  adapter runs. LoRA exports retain inference files while optimizer and
+  other trainer state stay in the resumable training checkpoint.
 - TRL rollouts in batch request mode (`train.distill`, `train.self_distill` and synchronous RL) refuse a turn whose prompt
   exceeds the engine's context before it joins the shared vLLM call. vLLM rejected the whole call, so one long episode
   failed every episode beside it; now that episode ends as `context_rejected` and keeps its earlier turns.

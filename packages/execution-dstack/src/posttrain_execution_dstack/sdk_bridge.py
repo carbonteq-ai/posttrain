@@ -62,7 +62,75 @@ def _configuration(payload):
         if not isinstance(configured_environment, dict):
             raise RuntimeError("invalid dstack execution environment")
         configured_environment.update({str(name): str(value) for name, value in launch_environment.items()})
+    if configuration.get("tags", {}).get("posttrain_ephemeral_nebius") == "true":
+        scoped_env = configuration.get("env") or {}
+        if (
+            "TRACKIO_WRITE_TOKEN" in scoped_env
+            and scoped_env["TRACKIO_WRITE_TOKEN"] != "${{ secrets.TRACKIO_WRITE_TOKEN }}"
+        ):
+            raise RuntimeError("Nebius requires a project-scoped Trackio secret")
     return Task(**configuration)
+
+
+def _value(item):
+    return getattr(item, "value", item)
+
+
+def _check_spot_spec(expected, spec):
+    """Check what the scheduler accepted, including any server policy rewrite."""
+    profile = spec.merged_profile
+    configuration = spec.configuration
+    tags = configuration.tags or {}
+    if (
+        [_value(b) for b in profile.backends or []] != ["nebius"]
+        or _value(profile.spot_policy) != "spot"
+        or profile.max_price != expected["max_price"]
+        or profile.max_duration != expected["max_duration"]
+        or profile.idle_duration != 0
+        or list(profile.regions or []) != list(expected.get("regions") or [])
+        or profile.fleets
+        or profile.instances
+        or configuration.volumes
+        or configuration.image != expected["image"]
+        or configuration.resources.gpu.name != expected["resources"]["gpu"]["name"]
+        or configuration.resources.gpu.count.min != 1
+        or configuration.resources.gpu.count.max != 1
+        or spec.run_name != expected["name"]
+        or any(tags.get(k) != v for k, v in expected["tags"].items())
+    ):
+        raise RuntimeError("dstack changed the Nebius spot placement or job identity")
+    if profile.retry:
+        events = [_value(event) for event in getattr(profile.retry, "on_events", None) or []]
+        if events != ["no-capacity"]:
+            raise RuntimeError("Nebius spot can retry only a pre-start capacity wait")
+
+
+def _check_spot_plan(payload, native):
+    expected = payload["configuration"]
+    if expected.get("tags", {}).get("posttrain_ephemeral_nebius") != "true":
+        return
+    if native.project_name != payload["project"] or len(native.job_plans) != 1:
+        raise RuntimeError("wrong Nebius dstack project or job count")
+    _check_spot_spec(expected, native.run_spec)
+    if native.effective_run_spec is not None:
+        _check_spot_spec(expected, native.effective_run_spec)
+    gpu = expected["resources"]["gpu"]
+    minimum_memory = int(gpu["memory"].split("GB", 1)[0]) * 1024
+    minimum_disk = int(expected["resources"]["disk"]["size"].split("GB", 1)[0]) * 1024
+    for offer in native.job_plans[0].offers:
+        resources = offer.instance.resources
+        if (
+            _value(offer.backend) != "nebius"
+            or resources.spot is not True
+            or not 0 < offer.price <= expected["max_price"]
+            or len(resources.gpus) != 1
+            or resources.gpus[0].name != gpu["name"][0]
+            or resources.gpus[0].memory_mib < minimum_memory
+            or resources.disk is None
+            or resources.disk.size_mib < minimum_disk
+            or (expected.get("regions") and offer.region not in expected["regions"])
+        ):
+            raise RuntimeError("dstack returned an incompatible Nebius spot offer")
 
 
 def plan(payload):
@@ -71,6 +139,7 @@ def plan(payload):
         configuration=configuration,
         repo=VirtualRepo(),
     )
+    _check_spot_plan(payload, native)
     offers = sum(len(job.offers) for job in native.job_plans)
     return {"run_name": configuration.name, "offers": offers}
 
@@ -84,11 +153,14 @@ def submit(payload):
             configuration=configuration,
             repo=VirtualRepo(),
         )
+        _check_spot_plan(payload, native)
         run = client.runs.apply_plan(
             run_plan=native,
             repo=VirtualRepo(),
             reserve_ports=False,
         )
+    elif payload["configuration"].get("tags", {}).get("posttrain_ephemeral_nebius") == "true":
+        _check_spot_spec(payload["configuration"], run._run.run_spec)
     return {"run_name": run.name}
 
 
@@ -314,6 +386,27 @@ def cleanup_workspace(payload):
         observed_hostname = source.hostname
     except (AttributeError, RuntimeError, ValueError):
         observed_hostname = None
+    # A disposable task never mounted the host's run directory. Do not
+    # schedule a cleanup GPU for a path that was never attached.
+    spec = getattr(getattr(source, "_run", None), "run_spec", None)
+    configuration = getattr(spec, "configuration", None)
+    tags = getattr(configuration, "tags", None) or {}
+    if spec is not None and configuration is not None and tags.get("posttrain_ephemeral_nebius") == "true":
+        if (
+            tags.get("posttrain_run_id") != run_id
+            or configuration.volumes
+            or [_value(b) for b in spec.merged_profile.backends or []] != ["nebius"]
+            or _value(spec.merged_profile.spot_policy) != "spot"
+            or observed_hostname != expected_hostname
+        ):
+            raise RuntimeError("cannot verify Nebius container-local workspace")
+        return {
+            "hostname": expected_hostname or "unassigned",
+            "workspace": workspace,
+            "workspace_state": "no-host-mount",
+            "emptied": False,
+            "reclaimed_bytes": 0,
+        }
     managed_cleanup = _managed_run_storage_cleanup(
         client,
         source,

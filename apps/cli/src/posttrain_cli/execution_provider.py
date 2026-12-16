@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from posttrain.catalog import ProjectLayout, load_project_layout
+from posttrain.common import ContractError, ExecutionTarget
 from posttrain.execution import (
     AdmissionEntry,
     CancelledTrackingWriter,
@@ -38,6 +39,30 @@ from .execution_config import (
     resolve_trust_bundle,
 )
 from .tracking_config import project_tracking_environment
+
+
+def _is_nebius_target(target: ExecutionTarget) -> bool:
+    backends = target.placement.get("backends")
+    if backends in (["nebius"], ("nebius",)):
+        return True
+    # Treat even a malformed scalar or nested backend selection as an
+    # attempted Nebius launch. It must never fall through to a local worker.
+    if target.id.startswith("targets/nebius-") or "nebius" in str(backends).casefold():
+        raise ContractError("Nebius targets require placement.backends = ['nebius'] exclusively")
+    return False
+
+
+def launch_provider_config(local: LocalExecutionConfig, provider: str, target: ExecutionTarget) -> LocalExecutionConfig:
+    """Select the isolated project before freezing a new launch's provider identity."""
+
+    if not _is_nebius_target(target):
+        return local
+    if provider != "dstack":
+        raise ContractError("Nebius targets require --provider dstack")
+    binding = local.dstack
+    if binding is None or not binding.nebius_spot_project:
+        raise ContractError("Nebius targets require providers.dstack.nebius_spot_project in the machine configuration")
+    return replace(local, dstack=binding.for_nebius_spot())
 
 
 def create_execution_provider(
@@ -279,6 +304,13 @@ def execution_admission_service(
 
     def entry_service_factory(entry: AdmissionEntry) -> JobExecutionService:
         owner, locator = owner_layout(entry)
+        if _is_nebius_target(entry.plan.request.target) and (
+            entry.plan.provider != "dstack"
+            or entry.provider_source is None
+            or entry.provider_source.provider != "dstack"
+            or entry.provider_source.endpoint_scope is None
+        ):
+            raise RuntimeError("Nebius admission requires a recorded dstack project")
         configured = {"local-docker": "local", "dstack": "dstack"}
         try:
             provider_override = configured[entry.plan.provider]
@@ -567,6 +599,7 @@ __all__ = [
     "evidence_source_for_project",
     "evidence_source_for_run",
     "execution_service_for_run",
+    "launch_provider_config",
     "reconciliation_source_for_run",
     "tracking_source_for_project",
     "tracking_source_for_run",

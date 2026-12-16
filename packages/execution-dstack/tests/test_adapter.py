@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import types
@@ -217,6 +218,7 @@ def _sdk_bridge_module(monkeypatch: pytest.MonkeyPatch):
     class Task:
         def __init__(self, **values) -> None:
             self.values = values
+            self.name = values.get("name")
 
     dstack = types.ModuleType("dstack")
     api = types.ModuleType("dstack.api")
@@ -301,6 +303,34 @@ def test_sdk_bridge_private_runtime_values_are_not_part_of_public_provider_confi
 
     assert response == {"runtime": {"TRACKIO_WRITE_TOKEN": "from-posttrain-env"}}
     assert payload == {"project": "posttrain", "configuration": {"env": ["TRACKIO_WRITE_TOKEN"]}}
+
+
+@pytest.mark.parametrize("action", ["plan", "submit"])
+def test_nebius_uses_only_the_project_trackio_secret(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    module = _sdk_bridge_module(monkeypatch)
+    bridge = tmp_path / "bridge.py"
+    monkeypatch.setenv("TRACKIO_WRITE_TOKEN", "ambient-submitter-value")
+    bridge.write_text("import os, sys\nassert 'TRACKIO_WRITE_TOKEN' not in os.environ\nprint(sys.stdin.read())\n")
+    sdk = DstackSdkBridge(
+        Path(sys.executable),
+        bridge=bridge,
+        runtime_environment={"TRACKIO_WRITE_TOKEN": "submitter-value", "TRACKIO_URL": "https://example.invalid"},
+        runtime_secret_references={"OPENROUTER_API_KEY": "other-project-secret"},
+    )
+    gateway = FakeGateway()
+    DstackExecutionProvider(gateway, project="nebius-spot").plan(_nebius_request(tmp_path))
+    payload = gateway.calls[-1][1]
+    scoped = sdk.invoke(action, payload)
+    assert "submitter-value" not in json.dumps(scoped)
+    assert scoped["configuration"]["_posttrain_runtime_secret_refs"]["OPENROUTER_API_KEY"] == "other-project-secret"
+    env = module._configuration(scoped).values["env"]
+    assert env["TRACKIO_WRITE_TOKEN"] == "${{ secrets.TRACKIO_WRITE_TOKEN }}"
+    assert env["TRACKIO_URL"] == "https://example.invalid"
+    scoped["configuration"]["_posttrain_launch_env"]["TRACKIO_WRITE_TOKEN"] = "unexpected"
+    with pytest.raises(RuntimeError, match="project-scoped Trackio"):
+        module._configuration(scoped)
 
 
 def test_sdk_bridge_lifecycle_actions_do_not_require_submission_configuration(tmp_path: Path) -> None:
@@ -636,6 +666,250 @@ def test_capacity_wait_retries_only_pre_start_no_capacity(
             "max_attempts_by_event": {"interruption": 5},
         }
         for configuration in configurations
+    )
+
+
+def _nebius_request(tmp_path: Path, gpu: str = "H200", **overrides):
+    request = _request(tmp_path)
+    placement = dict(backends=["nebius"], spot_policy="spot", max_price=2.0, gpu_names=[gpu], disk_gb=160)
+    return replace(
+        request,
+        image=RuntimeImageRef(f"registry.carbonteq.com/test@sha256:{'a' * 64}"),
+        target=replace(
+            request.target,
+            id="targets/nebius-spot",
+            memory_gb=141 if gpu == "H200" else 96,
+            placement={**placement, **overrides},
+        ),
+    )
+
+
+@pytest.mark.parametrize("gpu", ["H200", "RTXPRO6000"])
+@pytest.mark.parametrize("wait", [0, 600])
+def test_nebius_spot_has_no_host_mounts_or_interruption_replay(tmp_path: Path, gpu: str, wait: int) -> None:
+    gateway = FakeGateway()
+    provider = DstackExecutionProvider(
+        gateway, project="nebius-spot", trust_bundle=tmp_path / "private.pem", capacity_wait_seconds=wait
+    )
+    plan = provider.plan(_nebius_request(tmp_path, gpu))
+    provider.submit(plan)
+    assert len(gateway.calls) == 2
+    for _, payload in gateway.calls:
+        c = payload["configuration"]
+        assert c["backends"] == ["nebius"] and c["spot_policy"] == "spot"
+        assert c["resources"]["gpu"]["name"] == [gpu] and c["resources"]["gpu"]["count"] == 1
+        assert c["max_price"] == 2 and c["idle_duration"] == 0
+        assert "volumes" not in c and "setup" not in c
+        assert c["tags"]["posttrain_ephemeral_nebius"] == "true"
+        assert c["tags"]["posttrain_managed_run_storage"] == "false"
+        assert "POSTTRAIN_EXTRA_CA_BUNDLE" not in c["_posttrain_launch_env"]
+        assert "POSTTRAIN_INTERRUPTION_RECOVERY" not in c["_posttrain_launch_env"]
+        assert c["_posttrain_launch_env"]["HF_HOME"].startswith("/opt/posttrain/run/")
+        if wait:
+            assert c["retry"]["on_events"] == ["no-capacity"]
+        else:
+            assert c["retry"] is False
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"spot_policy": "on-demand"},
+        {"spot_policy": "auto"},
+        {"spot_policy": None},
+        {"backends": ["nebius", "runpod"]},
+        {"backends": "nebius"},
+        {"backends": []},
+        {"gpu_count": 2},
+        {"gpu_count": True},
+        {"disk_gb": 159},
+        {"disk_gb": None},
+        {"world_size": 8},
+        {"managed_run_storage": True},
+        {"instances": [{"hostname": "workstation"}]},
+        {"fleets": ["on-demand"]},
+        {"gpu_names": ["A6000"]},
+        {"gpu_names": ["H200", "RTXPRO6000"]},
+        {"gpu_names": ["RTXPRO6000"]},
+        {"max_price": 2.1},
+        {"max_price": 0},
+        {"max_price": True},
+        {"max_price": None},
+    ],
+)
+def test_nebius_rejects_ambiguous_or_unbounded_placement(tmp_path: Path, change: dict) -> None:
+    gateway = FakeGateway()
+    with pytest.raises(ValueError, match="Nebius"):
+        DstackExecutionProvider(gateway, project="nebius-spot").plan(_nebius_request(tmp_path, **change))
+    assert not gateway.calls
+
+
+@pytest.mark.parametrize("hostname", ["registry.lan", "registry.LAN.:5000", "localhost", "10.1.2.3", "[::1]"])
+def test_nebius_rejects_local_registry_before_contacting_scheduler(tmp_path: Path, hostname: str) -> None:
+    gateway = FakeGateway()
+    request = replace(_nebius_request(tmp_path), image=RuntimeImageRef(f"{hostname}/job@sha256:{'b' * 64}"))
+    with pytest.raises(ValueError, match="cloud-accessible"):
+        DstackExecutionProvider(gateway, project="nebius-spot").plan(request)
+    assert not gateway.calls
+
+
+def test_nebius_checks_effective_offer_and_idempotent_reuse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    module = _sdk_bridge_module(monkeypatch)
+    gateway = FakeGateway()
+    DstackExecutionProvider(gateway, project="nebius-spot").plan(_nebius_request(tmp_path))
+    payload = gateway.calls[-1][1]
+    expected = payload["configuration"]
+    expected["_posttrain_runtime_env"] = {n: "test" for n in expected["env"]}
+    expected["_posttrain_runtime_secret_refs"] = {"TRACKIO_WRITE_TOKEN": "TRACKIO_WRITE_TOKEN"}
+    ns = types.SimpleNamespace
+    gpu = ns(name=["H200"], count=ns(min=1, max=1))
+    config = ns(tags=expected["tags"], image=expected["image"], resources=ns(gpu=gpu), volumes=[])
+    profile = ns(
+        backends=["nebius"],
+        regions=None,
+        spot_policy="spot",
+        max_price=2,
+        max_duration=900,
+        idle_duration=0,
+        retry=False,
+        instances=None,
+        fleets=None,
+    )
+    spec = ns(configuration=config, merged_profile=profile, run_name=expected["name"])
+    res = ns(spot=True, gpus=[ns(name="H200", memory_mib=141 * 1024)], disk=ns(size_mib=160 * 1024))
+    offer = ns(backend="nebius", instance=ns(resources=res), price=1.5)
+    native = ns(project_name="nebius-spot", job_plans=[ns(offers=[offer])], run_spec=spec, effective_run_spec=None)
+    runs = ns(get=lambda name: None, get_run_plan=lambda **kwargs: native)
+    monkeypatch.setattr(module, "_client", lambda p: ns(runs=runs))
+    assert module.plan(payload)["offers"] == 1
+    for obj, key, change in [
+        (res, "spot", False),
+        (res, "gpus", [ns(name="A6000")]),
+        (res, "gpus", [ns(name="H200", memory_mib=96 * 1024)]),
+        (res, "disk", ns(size_mib=100 * 1024)),
+        (res, "disk", None),
+        (offer, "backend", "runpod"),
+        (offer, "price", 2.1),
+        (native, "project_name", "main"),
+        (profile, "spot_policy", "auto"),
+        (profile, "regions", ["another-region"]),
+        (profile, "retry", True),
+        (config, "volumes", ["volume"]),
+        (config, "image", "other"),
+        (gpu.count, "max", 8),
+        (
+            native,
+            "effective_run_spec",
+            ns(
+                configuration=config,
+                merged_profile=ns(**{**vars(profile), "spot_policy": "auto"}),
+                run_name=expected["name"],
+            ),
+        ),
+    ]:
+        with monkeypatch.context() as m:
+            m.setattr(obj, key, change)
+            with pytest.raises(RuntimeError, match="Nebius"):
+                module.submit(payload)
+    run = ns(name=expected["name"], _run=ns(run_spec=spec), status="done", hostname="vm", refresh=lambda: None)
+    runs.get = lambda name: run
+    assert module.submit(payload)["run_name"] == expected["name"]
+    profile.spot_policy = "on-demand"
+    with pytest.raises(RuntimeError, match="Nebius"):
+        module.submit(payload)
+    profile.spot_policy = "spot"
+    cleanup = dict(
+        source_run_name=run.name, run_id="test-run", workspace="/var/lib/posttrain/runs/test-run", hostname="vm"
+    )
+    assert module.cleanup_workspace(cleanup)["workspace_state"] == "no-host-mount"
+    config.volumes = ["unexpected"]
+    with pytest.raises(RuntimeError, match="container-local"):
+        module.cleanup_workspace(cleanup)
+
+
+def test_nebius_server_submission(tmp_path: Path) -> None:
+    """Run both payloads against an in-process dstack server and the deployment fleet."""
+    source = os.getenv("POSTTRAIN_TEST_DSTACK_SOURCE")
+    fleet = os.getenv("POSTTRAIN_TEST_NEBIUS_FLEET")
+    if not source or not fleet:
+        pytest.skip("set POSTTRAIN_TEST_DSTACK_SOURCE and POSTTRAIN_TEST_NEBIUS_FLEET for the fork integration")
+    root = Path(source).resolve()
+    (tmp_path / "fleet.yml").write_bytes(Path(fleet).read_bytes())
+    test = tmp_path / "test_plan.py"
+    test.write_bytes(Path(__file__).with_name("nebius_server.py.in").read_bytes())
+    for gpu in ("H200", "RTXPRO6000"):
+        gateway = FakeGateway()
+        provider = DstackExecutionProvider(gateway, project="nebius-spot", capacity_wait_seconds=600)
+        provider.plan(replace(_nebius_request(tmp_path, gpu), environment_names=()))
+        (tmp_path / f"{gpu}.json").write_text(json.dumps(gateway.calls[0][1]))
+    bridge = Path(__file__).resolve().parents[1] / "src/posttrain_execution_dstack"
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join((str(bridge), str(root / "src"))))
+    command = "uv run --no-sync --with nebius==0.6.52 --with kubernetes --with oci python -m pytest"
+    subprocess.run(
+        [*command.split(), "-p", "tests.conftest", "-c", "pyproject.toml", str(test), "-q", "--tb=short"],
+        cwd=root,
+        env=env,
+        check=True,
+    )
+
+
+@pytest.mark.network
+@pytest.mark.parametrize("gpu", ["H200", "RTXPRO6000"])
+def test_nebius_live_plan(tmp_path: Path, gpu: str) -> None:
+    """Ask the isolated server for a plan. Never submit it or send real job credentials."""
+    python = os.getenv("POSTTRAIN_DSTACK_TEST_PYTHON")
+    image = os.getenv("POSTTRAIN_NEBIUS_TEST_IMAGE")
+    credentials = os.getenv("POSTTRAIN_NEBIUS_TEST_ENV")
+    if not python or not image or not credentials:
+        pytest.skip("set POSTTRAIN_DSTACK_TEST_PYTHON, POSTTRAIN_NEBIUS_TEST_IMAGE and POSTTRAIN_NEBIUS_TEST_ENV")
+    provider = DstackExecutionProvider.from_sdk_environment(
+        project="nebius-spot",
+        python=Path(python),
+        environment_file=Path(credentials),
+        capacity_wait_seconds=600,
+    )
+    request = replace(_nebius_request(tmp_path, gpu), image=RuntimeImageRef(image), environment_names=())
+    plan = provider.plan(request)
+    assert plan.details["project"] == "nebius-spot"
+    assert plan.details["job_image"] == image
+    assert plan.details["offers"], f"no qualifying {gpu} offer in the isolated Nebius project"
+
+
+@pytest.mark.parametrize("gpu,gb,platform", [("H200", 141, "gpu-h200-sxm"), ("RTXPRO6000", 96, "gpu-rtx6000-a")])
+def test_nebius_installed_sdk_roundtrip(tmp_path: Path, gpu: str, gb: int, platform: str) -> None:
+    """Use the machine's isolated dstack interpreter without launching any VMs."""
+    python = os.environ.get("POSTTRAIN_DSTACK_TEST_PYTHON")
+    if not python:
+        pytest.skip("set POSTTRAIN_DSTACK_TEST_PYTHON to the dstack SDK environment")
+    gateway = FakeGateway()
+    provider = DstackExecutionProvider(gateway, project="nebius-spot", capacity_wait_seconds=600)
+    provider.plan(_nebius_request(tmp_path, gpu))
+    payload = gateway.calls[0][1]
+    payload["configuration"]["_posttrain_runtime_env"] = {"TRACKIO_URL": "https://tracking.example"}
+    payload["configuration"]["_posttrain_runtime_secret_refs"] = {"TRACKIO_WRITE_TOKEN": "TRACKIO_WRITE_TOKEN"}
+    code = """
+import json,sys
+from types import SimpleNamespace
+import sdk_bridge
+from dstack._internal.core.models.runs import RunSpec
+from dstack._internal.core.models.instances import InstanceOfferWithAvailability
+payload=json.load(sys.stdin)
+task=sdk_bridge._configuration(payload)
+assert task.env["TRACKIO_WRITE_TOKEN"] == "${{ secrets.TRACKIO_WRITE_TOKEN }}"
+spec=RunSpec(configuration=task,run_name=task.name)
+offer=InstanceOfferWithAvailability(backend='nebius',region='eu-west1',price=1.8,availability='available',
+    instance=dict(name=sys.argv[3],resources=dict(cpus=16,memory_mib=204800,spot=True,disk=dict(size_mib=160*1024),
+        gpus=[dict(name=sys.argv[1],memory_mib=int(sys.argv[2])*1024)])))
+plan=SimpleNamespace(project_name='nebius-spot',job_plans=[SimpleNamespace(offers=[offer])],
+    run_spec=spec,effective_run_spec=spec)
+sdk_bridge._check_spot_plan(payload,plan)
+"""
+    subprocess.run(
+        [python, "-c", code, gpu, str(gb), platform],
+        cwd=Path(__file__).parents[1] / "src/posttrain_execution_dstack",
+        input=json.dumps(payload),
+        text=True,
+        check=True,
     )
 
 

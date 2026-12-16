@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import math
 import os
@@ -13,6 +14,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol, cast
+from urllib.parse import urlsplit
 
 from posttrain.execution import (
     ExecutionHandle,
@@ -110,6 +112,7 @@ class DstackSdkBridge:
 
     def invoke(self, action: str, payload: Mapping[str, Any]) -> Mapping[str, Any]:
         bridge_payload = dict(payload)
+        environment = self._environment()
         configuration = payload.get("configuration")
         if configuration is not None:
             if not isinstance(configuration, Mapping):
@@ -119,8 +122,17 @@ class DstackSdkBridge:
             # process. It is intentionally absent from plans, submission receipts,
             # and gateway-visible configuration so no public representation can
             # accidentally serialize a secret value.
-            bridge_configuration["_posttrain_runtime_env"] = dict(self._runtime_environment)
-            bridge_configuration["_posttrain_runtime_secret_refs"] = dict(self._runtime_secret_references)
+            runtime = dict(self._runtime_environment)
+            references = dict(self._runtime_secret_references)
+            if bridge_configuration.get("tags", {}).get("posttrain_ephemeral_nebius") == "true":
+                # The project that owns the disposable worker also owns its
+                # write token. Never transmit the submitter's Trackio token,
+                # even on controller reattachment or a direct SDK submission.
+                runtime.pop("TRACKIO_WRITE_TOKEN", None)
+                environment.pop("TRACKIO_WRITE_TOKEN", None)
+                references["TRACKIO_WRITE_TOKEN"] = "TRACKIO_WRITE_TOKEN"
+            bridge_configuration["_posttrain_runtime_env"] = runtime
+            bridge_configuration["_posttrain_runtime_secret_refs"] = references
             bridge_payload["configuration"] = bridge_configuration
         result = subprocess.run(
             [str(self._python), str(self._bridge), action],
@@ -128,7 +140,7 @@ class DstackSdkBridge:
             text=True,
             capture_output=True,
             check=False,
-            env=self._environment(),
+            env=environment,
         )
         if result.returncode != 0:
             error_lines = [line.strip() for line in result.stderr.splitlines() if line.strip()]
@@ -159,6 +171,49 @@ def _integer(value: Any, default: int) -> int:
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         return default
     return int(value)
+
+
+def _nebius_spot(request: ExecutionRequest) -> bool:
+    """Validate the isolated, disposable, one-GPU placement before contacting dstack."""
+
+    placement = request.target.placement
+    backends = _sequence(placement.get("backends")) or []
+    if (
+        not request.target.id.startswith("targets/nebius-")
+        and not any(str(b).strip().lower() == "nebius" for b in backends)
+        and str(placement.get("backends")).strip().lower() != "nebius"
+    ):
+        return False
+    if backends != ["nebius"] or placement.get("spot_policy") != "spot":
+        raise ValueError("Nebius requires an exclusive spot backend")
+    registry, separator, _ = request.image.value.partition("/")
+    hostname = (urlsplit("//" + registry).hostname or "").rstrip(".")
+    try:
+        public = ipaddress.ip_address(hostname).is_global
+    except ValueError:
+        public = "." in hostname and not hostname.endswith((".lan", ".local", ".localhost", ".internal"))
+    if not separator or not public or "@" in registry:
+        raise ValueError("Nebius requires a cloud-accessible registry for the job image")
+    if any(placement.get(k) for k in ("managed_run_storage", "fleets", "instances")):
+        raise ValueError("Nebius spot requires a disposable task without worker or volume selectors")
+    price = placement.get("max_price")
+    if isinstance(price, bool) or not isinstance(price, int | float) or not 0 < price <= 2:
+        raise ValueError("Nebius spot requires a positive max_price at most USD 2 per GPU hour")
+    if any(type(placement.get(k, 1)) is not int or placement.get(k, 1) != 1 for k in ("gpu_count", "world_size")):
+        raise ValueError("Nebius spot requires one GPU on one machine")
+    disk = placement.get("disk_gb")
+    if type(disk) is not int or disk < 160:
+        raise ValueError("Nebius spot requires at least 160 GB of ephemeral disk")
+    names = _sequence(placement.get("gpu_names")) or []
+    expected = {"H200": 141, "RTXPRO6000": 96}
+    if len(names) != 1 or not isinstance(names[0], str) or names[0] not in expected:
+        raise ValueError("Nebius spot requires exactly one H200 or RTXPRO6000")
+    if request.target.memory_gb != expected[names[0]]:
+        raise ValueError("Nebius spot GPU memory must match the selected GPU")
+    hardware = request.target.hardware
+    if hardware and (hardware.accelerator_model != names[0] or hardware.accelerator_count != 1):
+        raise ValueError("Nebius hardware identity conflicts with placement")
+    return True
 
 
 class DstackExecutionProvider:
@@ -214,6 +269,7 @@ class DstackExecutionProvider:
                 "dstack no longer accepts execution bundles; pack and submit an immutable actual-job image"
             )
         placement = request.target.placement
+        nebius = _nebius_spot(request)
         managed_run_storage = placement.get("managed_run_storage", False)
         if not isinstance(managed_run_storage, bool):
             raise ValueError("dstack managed_run_storage must be a boolean")
@@ -233,15 +289,15 @@ class DstackExecutionProvider:
                     )
                 gpu["memory"] = f"{minimum_memory}GB..{maximum_memory}GB"
         launch_environment = request.launch_environment(provider="dstack")
-        recover_interruption = request.run_spec.stage == "train"
+        recover_interruption = request.run_spec.stage == "train" and not nebius
         if recover_interruption:
             launch_environment["POSTTRAIN_INTERRUPTION_RECOVERY"] = "1"
-        if self._trust_bundle is not None and not managed_run_storage:
+        host_mounts = not (managed_run_storage or nebius)
+        if self._trust_bundle is not None and host_mounts:
             launch_environment.update({_EXTRA_TRUST_VARIABLE: str(TRUST_BUNDLE_CONTAINER_PATH)})
-        if managed_run_storage:
-            # A provisioned worker has no meaningful access to the submitter's
-            # host paths. dstack owns one network volume mounted at the stable
-            # runtime root; caches live below it and survive a spot replacement.
+        if not host_mounts:
+            # These paths live on a managed volume for RunPod, or only inside
+            # the disposable task container on Nebius.
             launch_environment.update(
                 {
                     "HF_HOME": str(_MANAGED_RUN_STORAGE_ROOT / ".cache/huggingface"),
@@ -302,7 +358,10 @@ class DstackExecutionProvider:
         max_price = placement.get("max_price")
         if isinstance(max_price, int | float) and not isinstance(max_price, bool):
             configuration["max_price"] = float(max_price)
-        if request.mounts and not managed_run_storage:
+        if nebius:
+            configuration["idle_duration"] = 0
+            configuration["tags"]["posttrain_ephemeral_nebius"] = "true"
+        if request.mounts and host_mounts:
             configuration["volumes"] = [
                 {
                     "instance_path": str(mount.instance_path),
@@ -311,7 +370,7 @@ class DstackExecutionProvider:
                 }
                 for mount in request.mounts
             ]
-        if self._trust_bundle is not None and not managed_run_storage:
+        if self._trust_bundle is not None and host_mounts:
             volumes = configuration.setdefault("volumes", [])
             volumes.append(
                 {
@@ -493,6 +552,20 @@ class DstackExecutionProvider:
                 "image": runtime_image.value,
             },
         )
+        if (
+            response.get("hostname") == hostname
+            and response.get("workspace") == str(run_workspace)
+            and response.get("workspace_state") == "no-host-mount"
+            and response.get("emptied") is False
+            and response.get("reclaimed_bytes") == 0
+        ):
+            return ProviderCleanupResult(
+                handle,
+                "provider-managed",
+                "Nebius task used container-local storage without a worker workspace mount",
+                workspace_disposition="not-created",
+                workspace_reclaimed_bytes=0,
+            )
         if (
             response.get("hostname") == hostname
             and response.get("workspace") == str(run_workspace)
