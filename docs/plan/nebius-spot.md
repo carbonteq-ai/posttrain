@@ -17,6 +17,8 @@ uses existing placement and artifact contracts from the frozen baseline.
   to the isolated project and tested controller reattachment.
 - [x] December 16. Verified the published dstack component and exercised
   plan and submission in an isolated server with synthetic inventory.
+- [x] December 16. Verified that Nebius planning and submission use a
+  project secret reference even without a machine-level Trackio mapping.
 - [ ] Verify deployment receipts, both live offer plans and both budgeted
   canaries before enabling the machine route for general use.
 

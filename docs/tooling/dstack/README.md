@@ -48,6 +48,11 @@ It must contain `DSTACK_PROJECT=nebius-spot`, `DSTACK_SERVER_URL` and
 `DSTACK_TOKEN` for a non-admin submitter. The SDK can use an optional
 `REQUESTS_CA_BUNDLE` on the submitting host. Configure worker runtime
 secret names independently in the isolated dstack project.
+When tracking with Trackio, provision a project secret named
+`TRACKIO_WRITE_TOKEN` in the isolated project. The SDK bridge always
+uses this secret reference for Nebius worker jobs. A local tracking
+credential remains available to the submitting controller. The ordinary
+dstack project's runtime mappings are unchanged.
 The project recorded at admission is retained for status, cancellation and
 cleanup. The CLI rejects a missing binding, a mixed backend or local execution.
 Use a cloud-accessible registry and tracking endpoint. The CarbonTeq job

@@ -112,6 +112,7 @@ class DstackSdkBridge:
 
     def invoke(self, action: str, payload: Mapping[str, Any]) -> Mapping[str, Any]:
         bridge_payload = dict(payload)
+        environment = self._environment()
         configuration = payload.get("configuration")
         if configuration is not None:
             if not isinstance(configuration, Mapping):
@@ -121,8 +122,17 @@ class DstackSdkBridge:
             # process. It is intentionally absent from plans, submission receipts,
             # and gateway-visible configuration so no public representation can
             # accidentally serialize a secret value.
-            bridge_configuration["_posttrain_runtime_env"] = dict(self._runtime_environment)
-            bridge_configuration["_posttrain_runtime_secret_refs"] = dict(self._runtime_secret_references)
+            runtime = dict(self._runtime_environment)
+            references = dict(self._runtime_secret_references)
+            if bridge_configuration.get("tags", {}).get("posttrain_ephemeral_nebius") == "true":
+                # The project that owns the disposable worker also owns its
+                # write token. Never transmit the submitter's Trackio token,
+                # even on controller reattachment or a direct SDK submission.
+                runtime.pop("TRACKIO_WRITE_TOKEN", None)
+                environment.pop("TRACKIO_WRITE_TOKEN", None)
+                references["TRACKIO_WRITE_TOKEN"] = "TRACKIO_WRITE_TOKEN"
+            bridge_configuration["_posttrain_runtime_env"] = runtime
+            bridge_configuration["_posttrain_runtime_secret_refs"] = references
             bridge_payload["configuration"] = bridge_configuration
         result = subprocess.run(
             [str(self._python), str(self._bridge), action],
@@ -130,7 +140,7 @@ class DstackSdkBridge:
             text=True,
             capture_output=True,
             check=False,
-            env=self._environment(),
+            env=environment,
         )
         if result.returncode != 0:
             error_lines = [line.strip() for line in result.stderr.splitlines() if line.strip()]

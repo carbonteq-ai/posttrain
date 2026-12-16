@@ -62,6 +62,13 @@ def _configuration(payload):
         if not isinstance(configured_environment, dict):
             raise RuntimeError("invalid dstack execution environment")
         configured_environment.update({str(name): str(value) for name, value in launch_environment.items()})
+    if configuration.get("tags", {}).get("posttrain_ephemeral_nebius") == "true":
+        scoped_env = configuration.get("env") or {}
+        if (
+            "TRACKIO_WRITE_TOKEN" in scoped_env
+            and scoped_env["TRACKIO_WRITE_TOKEN"] != "${{ secrets.TRACKIO_WRITE_TOKEN }}"
+        ):
+            raise RuntimeError("Nebius requires a project-scoped Trackio secret")
     return Task(**configuration)
 
 

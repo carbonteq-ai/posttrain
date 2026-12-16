@@ -305,6 +305,34 @@ def test_sdk_bridge_private_runtime_values_are_not_part_of_public_provider_confi
     assert payload == {"project": "posttrain", "configuration": {"env": ["TRACKIO_WRITE_TOKEN"]}}
 
 
+@pytest.mark.parametrize("action", ["plan", "submit"])
+def test_nebius_uses_only_the_project_trackio_secret(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    module = _sdk_bridge_module(monkeypatch)
+    bridge = tmp_path / "bridge.py"
+    monkeypatch.setenv("TRACKIO_WRITE_TOKEN", "ambient-submitter-value")
+    bridge.write_text("import os, sys\nassert 'TRACKIO_WRITE_TOKEN' not in os.environ\nprint(sys.stdin.read())\n")
+    sdk = DstackSdkBridge(
+        Path(sys.executable),
+        bridge=bridge,
+        runtime_environment={"TRACKIO_WRITE_TOKEN": "submitter-value", "TRACKIO_URL": "https://example.invalid"},
+        runtime_secret_references={"OPENROUTER_API_KEY": "other-project-secret"},
+    )
+    gateway = FakeGateway()
+    DstackExecutionProvider(gateway, project="nebius-spot").plan(_nebius_request(tmp_path))
+    payload = gateway.calls[-1][1]
+    scoped = sdk.invoke(action, payload)
+    assert "submitter-value" not in json.dumps(scoped)
+    assert scoped["configuration"]["_posttrain_runtime_secret_refs"]["OPENROUTER_API_KEY"] == "other-project-secret"
+    env = module._configuration(scoped).values["env"]
+    assert env["TRACKIO_WRITE_TOKEN"] == "${{ secrets.TRACKIO_WRITE_TOKEN }}"
+    assert env["TRACKIO_URL"] == "https://example.invalid"
+    scoped["configuration"]["_posttrain_launch_env"]["TRACKIO_WRITE_TOKEN"] = "unexpected"
+    with pytest.raises(RuntimeError, match="project-scoped Trackio"):
+        module._configuration(scoped)
+
+
 def test_sdk_bridge_lifecycle_actions_do_not_require_submission_configuration(tmp_path: Path) -> None:
     python = tmp_path / "python"
     python.symlink_to(Path(sys.executable))
@@ -732,6 +760,7 @@ def test_nebius_checks_effective_offer_and_idempotent_reuse(tmp_path: Path, monk
     payload = gateway.calls[-1][1]
     expected = payload["configuration"]
     expected["_posttrain_runtime_env"] = {n: "test" for n in expected["env"]}
+    expected["_posttrain_runtime_secret_refs"] = {"TRACKIO_WRITE_TOKEN": "TRACKIO_WRITE_TOKEN"}
     ns = types.SimpleNamespace
     gpu = ns(name=["H200"], count=ns(min=1, max=1))
     config = ns(tags=expected["tags"], image=expected["image"], resources=ns(gpu=gpu), volumes=[])
@@ -856,10 +885,8 @@ def test_nebius_installed_sdk_roundtrip(tmp_path: Path, gpu: str, gb: int, platf
     provider = DstackExecutionProvider(gateway, project="nebius-spot", capacity_wait_seconds=600)
     provider.plan(_nebius_request(tmp_path, gpu))
     payload = gateway.calls[0][1]
-    payload["configuration"]["_posttrain_runtime_env"] = {
-        "TRACKIO_URL": "https://tracking.example",
-        "TRACKIO_WRITE_TOKEN": "test",
-    }
+    payload["configuration"]["_posttrain_runtime_env"] = {"TRACKIO_URL": "https://tracking.example"}
+    payload["configuration"]["_posttrain_runtime_secret_refs"] = {"TRACKIO_WRITE_TOKEN": "TRACKIO_WRITE_TOKEN"}
     code = """
 import json,sys
 from types import SimpleNamespace
@@ -868,6 +895,7 @@ from dstack._internal.core.models.runs import RunSpec
 from dstack._internal.core.models.instances import InstanceOfferWithAvailability
 payload=json.load(sys.stdin)
 task=sdk_bridge._configuration(payload)
+assert task.env["TRACKIO_WRITE_TOKEN"] == "${{ secrets.TRACKIO_WRITE_TOKEN }}"
 spec=RunSpec(configuration=task,run_name=task.name)
 offer=InstanceOfferWithAvailability(backend='nebius',region='eu-west1',price=1.8,availability='available',
     instance=dict(name=sys.argv[3],resources=dict(cpus=16,memory_mib=204800,spot=True,disk=dict(size_mib=160*1024),
