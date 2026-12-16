@@ -97,7 +97,12 @@ from .execution_config import (
     resolve_execution_settings,
     resolve_job_builder,
 )
-from .execution_provider import create_execution_provider, evidence_source_for_project, provider_source_for_project
+from .execution_provider import (
+    create_execution_provider,
+    evidence_source_for_project,
+    launch_provider_config,
+    provider_source_for_project,
+)
 from .framework_distributions import FrameworkDistributions
 from .framework_distributions import materialize as materialize_framework_distributions
 from .selection_resolve import resolve_selection
@@ -853,9 +858,10 @@ def plan_job_launch(
         sources=sources,
     )
     _validate_remote_training_timeout(package.prepared.recipe_job.kind, settings)
+    local_config = launch_provider_config(package.local_config, settings.provider, package.target)
     selected_run_id = run_id or str(uuid.uuid4())
     run_spec = replace(package.prepared.spec, run_id=selected_run_id)
-    storage = _storage(package.layout, package.local_config, settings.provider)
+    storage = _storage(package.layout, local_config, settings.provider)
     return PlannedJobLaunch(
         run_spec=run_spec,
         settings=settings,
@@ -1141,16 +1147,17 @@ def _prepared_submission(packed: PackedJobExecution) -> PreparedJobSubmission:
         environment_names=planned.settings.environment_names,
         mounts=planned.mounts,
     )
+    local_config = launch_provider_config(package.local_config, planned.settings.provider, planned.target)
     provider_name, provider = create_execution_provider(
         package.layout,
         planned.settings,
-        package.local_config,
+        local_config,
     )
     evidence_source = evidence_source_for_project(
         package.layout,
         environment=load_execution_environment(package.local_config),
     )
-    provider_source = provider_source_for_project(package.layout, provider_name, package.local_config)
+    provider_source = provider_source_for_project(package.layout, provider_name, local_config)
     service = JobExecutionService(
         provider,
         ExecutionSubmissionStore(package.layout.state),

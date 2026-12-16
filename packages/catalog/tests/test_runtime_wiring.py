@@ -40,6 +40,8 @@ def test_global_dataset_builds_public_sft_request_without_project_code(tmp_path:
         ("targets/rtx-pro-6000-96gb", 96, "RTXPRO6000", "blackwell"),
         ("targets/h100-80gb", 80, "H100", "hopper"),
         ("targets/h200-141gb", 141, "H200", "hopper"),
+        ("targets/nebius-h200-141gb-spot", 141, "H200", "hopper"),
+        ("targets/nebius-rtx-pro-6000-96gb-spot", 96, "RTXPRO6000", "blackwell"),
     ],
 )
 def test_framework_catalog_exposes_versioned_hardware_profile_facts(
@@ -60,6 +62,13 @@ def test_framework_catalog_exposes_versioned_hardware_profile_facts(
     assert target.hardware.supports_bf16 is True
     assert target.hardware.supports_mtp is True
     assert target.hardware.supports_turboquant is True
+    if target_id.startswith("targets/nebius-"):
+        assert target.placement["backends"] == ["nebius"]
+        assert target.placement["gpu_names"] == [accelerator_model]
+        assert target.placement["spot_policy"] == "spot"
+        assert target.placement["max_price"] == 2
+        assert target.placement["gpu_count"] == target.placement["world_size"] == 1
+        assert target.placement["disk_gb"] == 160
 
 
 def test_framework_catalog_exposes_openrouter_deepseek_judge_without_model_artifact() -> None:

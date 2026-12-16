@@ -437,7 +437,9 @@ def _install_orphan_fakes(
     monkeypatch.setattr(
         purge_surface,
         "load_local_execution_config",
-        lambda *_args, **_kwargs: SimpleNamespace(dstack=SimpleNamespace(), local=SimpleNamespace()),
+        lambda *_args, **_kwargs: SimpleNamespace(
+            dstack=SimpleNamespace(nebius_spot_project=None), local=SimpleNamespace()
+        ),
     )
     monkeypatch.setattr(
         purge_surface,

@@ -1229,6 +1229,7 @@ def test_distillation_backend_translates_mtp_and_turboquant_rollout_options(tmp_
 
     assert arguments["vllm_speculative_config"] == {"method": "mtp", "num_speculative_tokens": 1}
     assert arguments["vllm_engine_kwargs"] == {
+        "revision": request.student.base.revision,
         "language_model_only": True,
         "skip_mm_profiling": True,
         "enforce_eager": True,
@@ -1718,6 +1719,7 @@ def test_grpo_backend_configures_one_generation_schedule_control(tmp_path: Path)
     assert arguments["vllm_importance_sampling_clip_min"] == 0.1
     assert arguments["vllm_importance_sampling_clip_max"] == 3.0
     assert arguments["vllm_engine_kwargs"] == {
+        "revision": request.policy.base.revision,
         "language_model_only": True,
         "skip_mm_profiling": True,
         "enforce_eager": True,

@@ -362,7 +362,7 @@ def _sampo_vllm_request(settings: SAMPOSettings) -> Any:
         Any,
         SimpleNamespace(
             settings=settings,
-            policy=SimpleNamespace(provenance={}, form="foundation"),
+            policy=SimpleNamespace(provenance={}, form="foundation", base=SimpleNamespace(revision="a" * 40)),
             training=SimpleNamespace(backend_options={}),
             inference=SimpleNamespace(backend="vllm@0.29.1.dev4", sampling={}, engine={"mode": "colocate"}),
         ),

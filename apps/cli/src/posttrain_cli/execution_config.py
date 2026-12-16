@@ -11,7 +11,7 @@ import socket
 import tomllib
 import warnings
 from collections.abc import Mapping
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from hashlib import sha256
 from pathlib import Path
 from types import MappingProxyType
@@ -73,6 +73,24 @@ class DstackBinding:
     trust_bundle: Path | None = None
     capacity_wait_seconds: int = 0
     runtime_secrets: Mapping[str, str] = field(default_factory=dict)
+    nebius_spot_project: str | None = None
+    nebius_spot_environment_file: Path | None = None
+
+    def for_nebius_spot(self) -> DstackBinding:
+        if not self.nebius_spot_project:
+            raise ContractError("Nebius targets require providers.dstack.nebius_spot_project")
+        path = self.nebius_spot_environment_file
+        if path is None or (self.environment_file is not None and path.samefile(self.environment_file)):
+            raise ContractError("providers.dstack.nebius_spot_credentials must name a separate credential file")
+        _require_protected_file(path, "dstack Nebius credentials file")
+        values = _read_environment_file(path, label="dstack Nebius credentials file")
+        if values.get("DSTACK_PROJECT") != self.nebius_spot_project or not all(
+            values.get(name, "").strip() for name in ("DSTACK_SERVER_URL", "DSTACK_TOKEN")
+        ):
+            raise ContractError(
+                "Nebius credentials require matching DSTACK_PROJECT, DSTACK_SERVER_URL and DSTACK_TOKEN"
+            )
+        return replace(self, project=self.nebius_spot_project, environment_file=path)
 
 
 @dataclass(frozen=True, slots=True)
@@ -700,6 +718,8 @@ def load_machine_config() -> MachineConfig | None:
             dstack_payload,
             {
                 "project",
+                "nebius_spot_project",
+                "nebius_spot_credentials",
                 "python",
                 "credentials",
                 "credentials_file",
@@ -732,8 +752,17 @@ def load_machine_config() -> MachineConfig | None:
             )
         else:
             raise ContractError("providers.dstack.credentials must name a configured credential source")
+        spot_credentials = _credential_reference(
+            credential_sources,
+            dstack_payload.get("nebius_spot_credentials"),
+            context="providers.dstack.nebius_spot_credentials",
+        )
         dstack = DstackBinding(
             project=_required_config_string(dstack_payload.get("project"), "providers.dstack.project"),
+            nebius_spot_environment_file=credential_sources[spot_credentials] if spot_credentials else None,
+            nebius_spot_project=_optional_config_string(
+                dstack_payload.get("nebius_spot_project"), "providers.dstack.nebius_spot_project"
+            ),
             python=_configured_executable_path(
                 dstack_payload.get("python"),
                 path.parent,
@@ -751,6 +780,13 @@ def load_machine_config() -> MachineConfig | None:
                 context="providers.dstack.runtime_secrets",
             ),
         )
+        if dstack.nebius_spot_project is not None and (
+            dstack.nebius_spot_project != dstack.nebius_spot_project.strip()
+            or dstack.nebius_spot_project.casefold() == dstack.project.strip().casefold()
+        ):
+            raise ContractError("providers.dstack.nebius_spot_project must name a separate dstack project")
+        if (dstack.nebius_spot_project is None) != (spot_credentials is None):
+            raise ContractError("configure both nebius_spot_project and nebius_spot_credentials or omit both")
     if default_provider == "dstack" and dstack is None:
         raise ContractError("default_provider is dstack but providers.dstack is not configured")
 

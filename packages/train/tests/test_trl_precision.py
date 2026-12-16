@@ -40,7 +40,7 @@ def test_defaults_resolve_to_the_existing_bf16_behaviour() -> None:
     arguments = trainer_arguments(TrainingLoop(max_steps=2), Path("out"))
     assert (arguments["bf16"], arguments["fp16"]) == (True, False)
     _speculative, engine_kwargs = vllm_rollout_options(QWEN_35_2B, {"max_num_seqs": 4})
-    assert engine_kwargs == {"max_num_seqs": 4}
+    assert engine_kwargs == {"revision": QWEN_35_2B.base.revision, "max_num_seqs": 4}
 
 
 def test_unified_fp16_resolves_trainer_scaling_and_rollout_dtype() -> None:
@@ -62,7 +62,7 @@ def test_unified_fp16_resolves_trainer_scaling_and_rollout_dtype() -> None:
 @pytest.mark.parametrize("dtype", ["bfloat16", "float16", "float32"])
 def test_rollout_engine_dtype_is_forwarded_to_vllm(dtype: str) -> None:
     _speculative, engine_kwargs = vllm_rollout_options(QWEN_35_2B, {"dtype": dtype})
-    assert engine_kwargs == {"dtype": dtype}
+    assert engine_kwargs == {"revision": QWEN_35_2B.base.revision, "dtype": dtype}
 
 
 def test_rollout_dtype_keeps_the_turboquant_float16_requirement() -> None:

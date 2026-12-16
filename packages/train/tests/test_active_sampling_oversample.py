@@ -66,7 +66,7 @@ def _request(
         }
     return SimpleNamespace(
         settings=settings,
-        policy=SimpleNamespace(provenance={}, form="foundation"),
+        policy=SimpleNamespace(provenance={}, form="foundation", base=SimpleNamespace(revision="a" * 40)),
         training=SimpleNamespace(
             backend="trl@1.12.0.post11",
             backend_options=options,

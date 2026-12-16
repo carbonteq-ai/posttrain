@@ -1,0 +1,63 @@
+"""Run inside the fork's isolated test interpreter with network sockets disabled."""
+
+import json
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import pytest
+import sdk_bridge
+import yaml
+from dstack._internal.core.backends.nebius.compute import NebiusCompute
+from dstack._internal.core.models.fleets import FleetConfiguration
+from dstack._internal.core.models.instances import InstanceOfferWithAvailability
+from dstack._internal.core.models.runs import RunPlan, RunSpec
+from dstack._internal.server.testing.common import (
+    create_fleet,
+    create_project,
+    create_user,
+    get_auth_headers,
+    get_fleet_spec,
+)
+from dstack.api import VirtualRepo
+from tests._internal.server.conftest import client, image_config_mock, postgres_container, session, test_db
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("gpu,gb,platform", [("H200", 141, "gpu-h200-sxm"), ("RTXPRO6000", 96, "gpu-rtx6000-a")])
+async def test_spot_submission(test_db, session, client, image_config_mock, gpu, gb, platform):
+    user = await create_user(session=session)
+    project = await create_project(session=session, owner=user, name="nebius-spot")
+    headers = get_auth_headers(user.token)
+    work = Path(__file__).parent
+    fleet = FleetConfiguration.parse_obj(yaml.safe_load((work / "fleet.yml").read_text()))
+    assert fleet.nodes.min == 0 and fleet.nodes.max == 1 and fleet.idle_duration == 0
+    assert fleet.spot_policy == "spot" and fleet.max_price == 2 and fleet.backends == ["nebius"]
+    await create_fleet(session=session, project=project, spec=get_fleet_spec(conf=fleet))
+    payload = json.loads((work / f"{gpu}.json").read_bytes())
+    task = sdk_bridge._configuration(payload)
+    repo = VirtualRepo()
+    spec = RunSpec(configuration=task, run_name=task.name, repo_id=repo.repo_id, repo_data=repo.run_repo_data)
+    # Synthetic inventory. Use the real resource modifiers, constraints, HTTP routes and SQL store.
+    offer = InstanceOfferWithAvailability(
+        backend="nebius", region="eu-west1", price=1.8, availability="available",
+        instance=dict(name=platform, resources=dict(cpus=16, memory_mib=204800, spot=True,
+                      gpus=[dict(name=gpu, memory_mib=gb * 1024)])),
+    )
+    backend = Mock()
+    backend.TYPE = offer.backend
+    compute = NebiusCompute(Mock())
+    compute.get_all_offers_with_availability = lambda: [offer]
+    backend.compute.return_value = compute
+    with patch("dstack._internal.server.services.backends.get_project_backends", return_value=[backend]):
+        root = "/api/project/nebius-spot/runs"
+        response = await client.post(root + "/get_plan", headers=headers, json={"run_spec": json.loads(spec.json())})
+        assert response.status_code == 200, response.json()
+        native = RunPlan.parse_obj(response.json())
+        sdk_bridge._check_spot_plan(payload, native)
+        [selected] = native.job_plans[0].offers
+        assert selected.instance.resources.disk.size_mib >= 160 * 1024
+        plan = {"run_spec": response.json()["run_spec"], "current_resource": None}
+        result = await client.post(root + "/apply", headers=headers, json={"plan": plan, "force": False})
+        assert result.status_code == 200, result.json()
+        assert result.json()["status"] == "submitted"
+        sdk_bridge._check_spot_spec(payload["configuration"], RunSpec.parse_obj(result.json()["run_spec"]))

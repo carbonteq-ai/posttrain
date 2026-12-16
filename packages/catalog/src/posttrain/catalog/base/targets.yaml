@@ -87,3 +87,41 @@ target:
       supports_turboquant: true
     placement:
       world_size: 1
+  targets/nebius-h200-141gb-spot:
+    revision: "1"
+    device_class: nvidia-cuda
+    memory_gb: 141
+    hardware:
+      accelerator_count: 1
+      accelerator_model: H200
+      gpu_architecture: hopper
+      supports_bf16: true
+      supports_mtp: true
+      supports_turboquant: true
+    placement:
+      world_size: 1
+      backends: [nebius]
+      spot_policy: spot
+      gpu_count: 1
+      gpu_names: [H200]
+      max_price: 2.0
+      disk_gb: 160
+  targets/nebius-rtx-pro-6000-96gb-spot:
+    revision: "1"
+    device_class: nvidia-cuda
+    memory_gb: 96
+    hardware:
+      accelerator_count: 1
+      accelerator_model: RTXPRO6000
+      gpu_architecture: blackwell
+      supports_bf16: true
+      supports_mtp: true
+      supports_turboquant: true
+    placement:
+      world_size: 1
+      backends: [nebius]
+      spot_policy: spot
+      gpu_count: 1
+      gpu_names: [RTXPRO6000]
+      max_price: 2.0
+      disk_gb: 160

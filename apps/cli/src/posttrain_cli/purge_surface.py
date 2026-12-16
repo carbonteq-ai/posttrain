@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -651,10 +652,17 @@ def _orphan_provider_inventory(
             for name, binding in (("dstack", local_config.dstack), ("local-docker", local_config.local))
             if binding is not None
         )
+    # Tracking records the provider name only. A dstack run may live in
+    # either project, even when its local receipt has disappeared.
+    inventories = [(name, local_config) for name in names]
+    binding = local_config.dstack
+    if "dstack" in names and binding is not None and binding.nebius_spot_project:
+        spot = binding.for_nebius_spot()
+        inventories.append(("dstack", replace(local_config, dstack=spot)))
     provider_checked = False
-    for name in names:
+    for name, config in inventories:
         try:
-            provider = _inventory_provider(layout, local_config, name)
+            provider = _inventory_provider(layout, config, name)
             active.extend(provider.active_executions_for_run(run_id))
         except Exception as error:
             blockers.append(f"{name} inventory is unavailable ({type(error).__name__}: {_short(error)})")

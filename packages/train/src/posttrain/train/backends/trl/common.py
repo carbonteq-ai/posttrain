@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Literal
 
 from posttrain.common import JsonValue, LocalArtifactRef, ModelVariant, ProducedArtifact, RunContext
@@ -98,6 +99,11 @@ def vllm_rollout_options(
             _require_pinned_drafter(speculative, "DSpark" if method == "dspark" else "DFlash")
 
     values: dict[str, Any] = {}
+    if engine.get("mode", "colocate") == "colocate":
+        # TRL passes model.name_or_path to vLLM without the Transformers
+        # revision. Preserve the base pin even when training a local adapter
+        # so the worker never needs a cached refs/main for the base model.
+        values["revision"] = model.base.revision
     if engine.get("text_only"):
         values["language_model_only"] = True
     if engine.get("skip_mm_profiling"):
@@ -735,40 +741,59 @@ def trainer_arguments(
     return arguments
 
 
-def _project_checkpoint_model_view(checkpoint: Path, destination: Path) -> Path:
-    """Copy adapter/tokenizer files while excluding recovery-only state."""
-
-    temporary = destination.with_name(destination.name + ".tmp")
-    if temporary.exists():
-        shutil.rmtree(temporary)
-    temporary.mkdir(parents=True, exist_ok=False)
-    excluded = {
-        "trainer_state.json",
-        "optimizer.pt",
-        "scheduler.pt",
-        "scaler.pt",
-        "training_args.bin",
-        # Resolved update recovery belongs to the recovery view, including
-        # original rollout bytes. Never export it with serving adapter files.
-        "posttrain-resolved-update.json",
-        "posttrain-frozen-policy-scores.pt",
-        "posttrain-update-population.json",
-        "posttrain-native-population.bin",
-        "posttrain-sampler-correction.json",
+_ADAPTER_WEIGHTS = re.compile(r"adapter_model(?:-\d+-of-\d+)?\.(?:safetensors|bin)(?:\.index\.json)?")
+_ADAPTER_INTERFACE = frozenset(
+    {
+        "adapter_config.json",
+        "model-variant.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "tokenizer.model",
+        "tokenizer.tiktoken",
+        "special_tokens_map.json",
+        "added_tokens.json",
+        "vocab.json",
+        "vocab.txt",
+        "merges.txt",
+        "spiece.model",
+        "sentencepiece.bpe.model",
+        "chat_template.jinja",
+        "chat_template.json",
+        "generation_config.json",
     }
-    for source in checkpoint.iterdir():
-        if not source.is_file() or source.name in excluded or source.name.startswith("rng_state"):
+)
+
+
+def _adapter_files(directory: Path) -> Iterator[Path]:
+    """Keep PEFT and model-interface files. New trainer state stays private to recovery."""
+
+    validate_adapter_only_directory(directory)
+    for source in directory.iterdir():
+        if not source.is_file():
             continue
-        if source.name.startswith(("model-", "pytorch_model")) or source.name in {
-            "model.safetensors",
-            "pytorch_model.bin",
-        }:
+        if source.name in _ADAPTER_INTERFACE or _ADAPTER_WEIGHTS.fullmatch(source.name):
+            yield source
+        elif source.name.startswith(("model-", "pytorch_model")):
             raise RuntimeError(f"LoRA checkpoint contains full base-model weights: {source.name}")
-        shutil.copy2(source, temporary / source.name)
+
+
+def _install_adapter_view(temporary: Path, destination: Path) -> None:
+    validate_adapter_only_directory(temporary)
     if destination.exists():
         shutil.rmtree(destination)
     temporary.rename(destination)
-    validate_adapter_only_directory(destination)
+
+
+def _project_checkpoint_model_view(checkpoint: Path, destination: Path) -> Path:
+    """Copy loadable files without changing the trainer's recovery checkpoint."""
+
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=destination.parent) as staging:
+        temporary = Path(staging) / "model"
+        temporary.mkdir()
+        for source in _adapter_files(checkpoint):
+            shutil.copy2(source, temporary / source.name)
+        _install_adapter_view(temporary, destination)
     return destination.resolve()
 
 
@@ -979,8 +1004,21 @@ def finish_training(
     imports: dict[str, Any],
 ) -> BackendTrainingResult:
     model_dir = workspace / ("weights" if isinstance(update, FullParameterUpdate) else "adapter")
-    trainer.save_model(model_dir)
-    tokenizer.save_pretrained(model_dir)
+    if isinstance(update, LoRAUpdate | QLoRAUpdate):
+        # Trainer.save_model also writes training_args.bin and a model card.
+        # Move only model files out of a disposable export, never out of a checkpoint.
+        with TemporaryDirectory(dir=workspace) as staging:
+            export = Path(staging)
+            trainer.save_model(export)
+            temporary = export / "model"
+            temporary.mkdir()
+            for source in _adapter_files(export):
+                source.replace(temporary / source.name)
+            tokenizer.save_pretrained(temporary)
+            _install_adapter_view(temporary, model_dir)
+    else:
+        trainer.save_model(model_dir)
+        tokenizer.save_pretrained(model_dir)
     latest = imports["get_last_checkpoint"](trainer.args.output_dir)
     latest_path = Path(latest).resolve() if latest is not None else None
     if isinstance(update, LoRAUpdate | QLoRAUpdate):
