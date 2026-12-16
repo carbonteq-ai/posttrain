@@ -9,7 +9,7 @@ Series overviews: [v0.4 release notes](docs/releases/v0.4.md) and
 
 ## Unreleased
 
-## 0.5.2 - 2026-12-16
+## 0.6.0 - 2026-12-16
 
 ### Added
 
