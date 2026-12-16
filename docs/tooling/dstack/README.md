@@ -22,8 +22,10 @@ Use `targets/nebius-h200-141gb-spot` or
 resources, startup and retries count separately toward an experiment budget.
 The RTX PRO 6000 has 96 GB. It is distinct from the RTX A6000.
 
-The published [CarbonTeq dstack component](https://github.com/carbonteq-ai/dstack/commit/9a741d7527bcca7e7bea193933ea4835a40095a7)
-is pinned at `9a741d7527bcca7e7bea193933ea4835a40095a7` for this candidate.
+The published [CarbonTeq dstack component](https://github.com/carbonteq-ai/dstack/commit/2e0fec596b9cb28d654fada5765c5b4f7d81897d)
+is pinned at `2e0fec596b9cb28d654fada5765c5b4f7d81897d` for this candidate.
+It accepts both uppercase and lowercase USD in the provider's pricing
+policy response while preserving the bid and currency checks.
 It uses Nebius SDK 0.6.52 and gpuhunt 0.1.27. The SDK interpreter, server,
 runner and shim are selected in `../ai-infra`. The framework invokes the
 external interpreter and has no dstack SDK pin in its own `uv.lock`.

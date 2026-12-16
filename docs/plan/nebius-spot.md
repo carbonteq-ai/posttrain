@@ -111,6 +111,6 @@ Never commit job payloads, raw trajectories, access tokens or signed URLs.
 ## Interfaces and Dependencies
 
 `ExecutionTarget` and the existing `DstackExecutionProvider` protocol remain
-the public boundary. Use the [published dstack component](https://github.com/carbonteq-ai/dstack/commit/9a741d7527bcca7e7bea193933ea4835a40095a7)
+the public boundary. Use the [published dstack component](https://github.com/carbonteq-ai/dstack/commit/2e0fec596b9cb28d654fada5765c5b4f7d81897d)
 through the infrastructure interpreter. The framework's Python dependency
 lock remains unchanged.
