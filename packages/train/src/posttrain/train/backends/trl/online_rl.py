@@ -198,8 +198,8 @@ class TrlPolicyGenerator:
                     # TRL 1.20: (prompt_ids, images, multimodal_fields,
                     # num_generations) -> (completion_ids, logprobs,
                     # sampling_mask). Each queued prompt is one episode turn,
-                    # so it asks for exactly one completion. IWOPDTrainer
-                    # always samples one and takes no num_generations.
+                    # so it asks for exactly one completion. The distillation
+                    # trainer always samples one and takes no num_generations.
                     generated = await asyncio.to_thread(
                         self._trainer._generate_single_turn,  # noqa: SLF001 - pinned adapter
                         [list(prompt_ids) for prompt_ids, _future in active],

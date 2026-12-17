@@ -26,6 +26,11 @@ Its `vllm` extra pins vLLM `carbonteq-v0.35.0.post1`. dev2 added `trl.experiment
 sampling_mask)`; Posttrain's policy gateway asks for one completion per queued turn, and
 `packages/train/tests/test_trl_online_rl.py` checks the installed signature.
 
+`train.distill` trains with TRL's `DistillationTrainer` (the student matches the teacher's full next-token
+distribution, reverse KL, on every token it sampled). `packages/train/src/posttrain/train/backends/trl/distribution_distillation.py`
+replaces its rollouts with Posttrain's environment rollouts and the fork's `CarbonTeqVLLMGeneration`, which syncs a
+LoRA adapter. Posttrain no longer uses the fork's `trl.experimental.iw_opd`.
+
 0.5.0 qualification on the RTX 3070 Ti 8 GB (`gsm8k_lfm12b_trl_grpo_2_dflash_qualification_8gb`, run
 `56d53ded`, revision 2): two LFM2.5-1.2B-Thinking LoRA GRPO updates through the TRL path with DFlash rollouts.
 Loss 0.338/0.066, grad norm 0.273/0.056, reward mean 0.375, DFlash acceptance 17.7% (2.24 tokens per draft step)

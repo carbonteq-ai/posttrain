@@ -9,6 +9,20 @@ Series overviews: [v0.4 release notes](docs/releases/v0.4.md) and
 
 ## Unreleased
 
+### Changed
+
+- TRL `train.distill` trains with TRL's `DistillationTrainer`: the student matches the teacher's full next-token
+  distribution (reverse KL) on every token it sampled. It replaces the fork's sampled-token IW-OPD trainer. This is
+  breaking:
+  - The teacher scores in the training process, so a vLLM teacher-score binding is refused; select a transformers one.
+  - Training bindings that set `distillation_loss: sampled-token`, `logits_chunk_size` or `use_liger_kernel: true` are
+    refused instead of silently training with the new objective.
+  - `iw_opd/*` metrics are gone, and losses are not comparable with earlier runs.
+
+  On an 8-prompt Qwen3.5-4B overfit check with a Qwen3.5-9B teacher, both trainers closed the teacher gap by a similar
+  amount over 30 steps (27% and 29%).
+- The lab's `gsm8k-qwen-distill-smoke` job and `gsm8k_distillation` work package score with the transformers teacher.
+
 ## 0.6.0 - 2026-12-16
 
 ### Added

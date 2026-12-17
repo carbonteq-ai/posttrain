@@ -51,7 +51,7 @@ bindings:
   teacher_inference:
     type: ref
     family: inference
-    id: inference/qwen3.5-2b-vllm-teacher-score@2
+    id: inference/qwen3.5-2b-transformers-teacher-score@2
 enabled_optional_jobs: []
 metadata:
   question: Can a live Verifiers trajectory distill the frozen teacher into the current student policy?

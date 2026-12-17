@@ -123,11 +123,8 @@ def test_distillation_yaml_resolves_every_seat_through_the_catalog() -> None:
     teacher_inference = resolved.snapshot["teacher_inference"]
     assert isinstance(teacher_inference, dict)
     assert teacher_inference["resolved"]["engine"] == {  # type: ignore[index]
-        "base_url": "http://127.0.0.1:8000",
-        "gpu_memory_utilization": 0.35,
-        "max_model_len": 640,
-        "tensor_parallel_size": 1,
-        "enforce_eager": True,
+        "mode": "colocate",
+        "dtype": "bfloat16",
     }
     assert set(resolved.snapshot) == {
         "catalog",
