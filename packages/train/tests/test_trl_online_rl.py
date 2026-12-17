@@ -22,6 +22,7 @@ from posttrain.train import (
     TrainingLoop,
 )
 from posttrain.train.backends.trl.common import trainer_arguments
+from posttrain.train.backends.trl.distribution_distillation import distribution_distillation_trainer_type
 from posttrain.train.backends.trl.online_rl import TrlPolicyGenerator
 
 
@@ -707,13 +708,10 @@ def test_policy_generator_samples_from_a_trainer_without_num_generations(monkeyp
     assert result.completion_logprobs == (-0.1, -0.2)
 
 
-def test_policy_generator_drives_the_pinned_iw_opd_trainer(monkeypatch) -> None:
-    """Runs IWOPDTrainer's own method, so a signature change in the fork fails here."""
-    iw_opd = pytest.importorskip("trl.experimental.iw_opd")
+def test_policy_generator_drives_the_distillation_trainer(monkeypatch) -> None:
+    """Runs the distillation trainer's own method, so a signature change on either side fails here."""
 
     class Engine:
-        last_generation_metrics: dict[str, float] = {}
-
         def __init__(self) -> None:
             self.syncs = 0
 
@@ -724,19 +722,12 @@ def test_policy_generator_drives_the_pinned_iw_opd_trainer(monkeypatch) -> None:
             assert (prompts, images, num_generations) == ([[1, 2]], None, 1)
             return None, [[3, 4]], [[[-0.1], [-0.2]]], None, None
 
-    class DistillationTrainer(FakeTrainer):
-        _generate_single_turn = iw_opd.IWOPDTrainer._generate_single_turn
-        use_vllm = True
-        vllm_sync_frequency = 1
-        _last_vllm_sync_step = -1
-        state = SimpleNamespace(global_step=0)
-        model = SimpleNamespace(training=True)
-        _metrics = {"train": {}}
+    trainer_type = distribution_distillation_trainer_type(FakeTrainer, object, {}, lambda *args: {}, num_generations=1)
+    trainer = object.__new__(trainer_type)
+    trainer.vllm_generation = Engine()
+    trainer.state = SimpleNamespace(global_step=0)
+    trainer._last_synced_step = -1
 
-        def __init__(self) -> None:
-            self.vllm_generation = Engine()
-
-    trainer = DistillationTrainer()
     result = _generate_one_turn(trainer, monkeypatch)
 
     assert result.completion_ids == (3, 4)

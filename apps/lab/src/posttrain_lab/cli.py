@@ -751,7 +751,7 @@ def main(arguments: list[str] | None = None) -> None:
         teacher_inference = _selection(
             catalog,
             "inference",
-            "inference/qwen3.5-2b-vllm-teacher-score@1",
+            "inference/qwen3.5-2b-transformers-teacher-score@1",
             InferenceBinding,
         )
         environment = _selection(

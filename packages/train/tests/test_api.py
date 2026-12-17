@@ -80,6 +80,7 @@ from posttrain.train.backends.trl.common import BackendTrainingResult, callback_
 from posttrain.train.backends.trl.distillation import (
     _bounded_opd_rollout,
     _distillation_arguments,
+    _refuse_removed_options,
 )
 from posttrain.train.backends.trl.distillation import (
     _rollout_function as _distillation_rollout_function,
@@ -1145,19 +1146,15 @@ def test_distillation_request_rejects_wrong_teacher_purpose_and_model() -> None:
         replace(request, teacher_inference=replace(request.teacher_inference, model=request.student))
 
 
-def test_distillation_backend_fixes_fully_on_policy_reverse_kl_contract(tmp_path: Path) -> None:
+def test_distillation_backend_fixes_the_full_distribution_reverse_kl_contract(tmp_path: Path) -> None:
     request = _distillation_request()
-    arguments = _distillation_arguments(request, tmp_path, "http://teacher.invalid:8000")
+    arguments, engine = _distillation_arguments(request, tmp_path)
 
-    assert arguments["lmbda"] == 1.0
-    assert arguments["distillation_objective"] == "iw_opd"
     assert arguments["beta"] == 1.0
-    assert arguments["reverse_kl_top_1_mode"] == "sampled"
-    assert arguments["loss_top_k"] == 1
-    assert arguments["teacher_model_server_url"] == "http://teacher.invalid:8000"
-    assert arguments["use_vllm"] is True
-    assert arguments["vllm_weight_sync_mode"] == "lora"
-    assert arguments["generation_batch_size"] == request.settings.num_prompts_per_step
+    assert not {"max_length", "lmbda", "distillation_objective", "use_teacher_server", "use_vllm"} & arguments.keys()
+    assert arguments["vllm_max_model_length"] == engine["max_model_length"] == 640
+    assert engine["mode"] == "colocate"
+    assert engine["weight_sync_mode"] == "lora"
 
     sampled_request = replace(
         request,
@@ -1174,16 +1171,17 @@ def test_distillation_backend_fixes_fully_on_policy_reverse_kl_contract(tmp_path
             },
         ),
     )
-    sampled_arguments = _distillation_arguments(sampled_request, tmp_path, "http://teacher.invalid:8000")
+    sampled_arguments, _ = _distillation_arguments(sampled_request, tmp_path)
     assert sampled_arguments["temperature"] == 1.0
     assert sampled_arguments["top_p"] == 0.95
     assert sampled_arguments["top_k"] == 20
     assert sampled_arguments["min_p"] == 0.0
     assert sampled_arguments["repetition_penalty"] == 1.1
     assert sampled_arguments["generation_kwargs"] == {"presence_penalty": 1.5}
-    IWOPDConfig = pytest.importorskip("trl.experimental.iw_opd").IWOPDConfig
+    DistillationConfig = pytest.importorskip("trl.trainer.distillation_config").DistillationConfig
 
-    config = IWOPDConfig(**{**sampled_arguments, "use_cpu": True})
+    config = DistillationConfig(**{**sampled_arguments, "use_cpu": True})
+    assert config.beta == 1.0
     assert config.min_p == 0.0
     assert config.repetition_penalty == 1.1
     assert config.generation_kwargs == {"presence_penalty": 1.5}
@@ -1200,19 +1198,39 @@ def test_distillation_backend_configures_colocated_transformers_teacher(
         engine={"mode": "colocate", "dtype": "bfloat16"},
     )
 
-    arguments = _distillation_arguments(
-        replace(request, teacher_inference=local_teacher),
-        tmp_path,
-        None,
-    )
+    arguments, _ = _distillation_arguments(replace(request, teacher_inference=local_teacher), tmp_path)
 
-    assert arguments["use_teacher_server"] is False
-    assert arguments["teacher_model_server_url"] is None
     assert arguments["teacher_model_revision"] == request.teacher.artifact.revision
     assert arguments["teacher_model_init_kwargs"] == {
         "revision": request.teacher.artifact.revision,
         "dtype": "bfloat16",
     }
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"distillation_loss": "sampled-token"}, "IW-OPD"),
+        ({"logits_chunk_size": 1024}, "logits_chunk_size"),
+        ({"use_liger_kernel": True}, "use_liger_kernel"),
+    ],
+)
+def test_distillation_refuses_options_of_the_removed_iw_opd_trainer(
+    options: dict[str, JsonValue], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        _refuse_removed_options(options)
+    _refuse_removed_options({"distillation_loss": "full-distribution", "use_liger_kernel": False})
+
+
+def test_distillation_refuses_a_vllm_teacher_score_binding(tmp_path: Path) -> None:
+    from posttrain.train.backends.trl.distillation import run_distillation
+
+    request = _distillation_request()
+    assert request.teacher_inference.backend.startswith("vllm@")
+
+    with pytest.raises(ValueError, match="requires a transformers teacher-score binding"):
+        run_distillation(_context(tmp_path, Observer()), request, tmp_path / "output")
 
 
 def test_distillation_backend_translates_mtp_and_turboquant_rollout_options(tmp_path: Path) -> None:
@@ -1223,12 +1241,10 @@ def test_distillation_backend_translates_mtp_and_turboquant_rollout_options(tmp_
         speculative=True,
         kv_cache_dtype="turboquant_k8v4",
     )
-    arguments = _distillation_arguments(
-        replace(request, rollout_inference=rollout), tmp_path, "http://teacher.invalid:8000"
-    )
+    _, engine = _distillation_arguments(replace(request, rollout_inference=rollout), tmp_path)
 
-    assert arguments["vllm_speculative_config"] == {"method": "mtp", "num_speculative_tokens": 1}
-    assert arguments["vllm_engine_kwargs"] == {
+    assert engine["speculative_config"] == {"method": "mtp", "num_speculative_tokens": 1}
+    assert engine["engine_kwargs"] == {
         "revision": request.student.base.revision,
         "language_model_only": True,
         "skip_mm_profiling": True,
@@ -1255,7 +1271,7 @@ def test_trl_backend_rejects_unsupported_speculative_configuration_before_traine
     inference = replace(inference, engine={**inference.engine, "speculative_config": speculative_config})
 
     with pytest.raises(ValueError, match=message):
-        _distillation_arguments(replace(request, rollout_inference=inference), tmp_path, "http://teacher.invalid")
+        _distillation_arguments(replace(request, rollout_inference=inference), tmp_path)
 
 
 def test_distillation_rollout_adapter_preserves_fresh_identity_masks_and_traces(monkeypatch, tmp_path: Path) -> None:
@@ -2680,15 +2696,14 @@ def test_distillation_requires_in_process_scoring_for_a_teacher_adapter(tmp_path
 def test_distillation_arguments_pin_the_base_revision_of_a_teacher_adapter(tmp_path: Path) -> None:
     from posttrain.train.backends.trl.distillation import _distillation_arguments
 
-    adapter = _distillation_arguments(_adapter_teacher_request(tmp_path), tmp_path / "output", None)
+    adapter, _ = _distillation_arguments(_adapter_teacher_request(tmp_path), tmp_path / "output")
     hub_request = replace(
         _distillation_request(),
         teacher_inference=replace(_teacher_inference(_distillation_request().teacher), backend="transformers@5.14.1"),
     )
-    hub = _distillation_arguments(hub_request, tmp_path / "output", None)
+    hub, _ = _distillation_arguments(hub_request, tmp_path / "output")
 
-    assert adapter["teacher_model_revision"] == QWEN_35_2B.base.revision
-    assert adapter["teacher_model_init_kwargs"] is None
+    assert "teacher_model_revision" not in adapter and "teacher_model_init_kwargs" not in adapter
     assert hub["teacher_model_revision"] == QWEN_35_2B.base.revision
     assert hub["teacher_model_init_kwargs"] == {"revision": QWEN_35_2B.base.revision, "dtype": "bfloat16"}
 
